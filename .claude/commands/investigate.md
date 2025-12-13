@@ -46,7 +46,3 @@ Provide a structured summary:
 - Explore before planning
 - Understand before implementing
 - Surface ambiguity early
-
----
-
-**Criado por FelipeNess** | **12/12/2025**
