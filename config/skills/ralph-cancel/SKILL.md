@@ -1,30 +1,65 @@
 ---
 name: ralph-cancel
-description: Cancel an active Ralph Loop. Reports current iteration and task info, then deletes the state file. No input required.
+description: Cancel an active Ralph Loop. Kills the runner process, reports progress from journal, and optionally cleans up state files.
 ---
 
-# Ralph Cancel
+# Ralph Cancel v2
 
-Para o Ralph Loop ativo no projeto atual.
+Para qualquer Ralph Loop ativo no projeto atual.
 
 ## O que fazer
 
-1. Verifique se existe `.claude/ralph-loop.local.md` no diretorio do projeto atual
-2. Se existir:
-   - Leia o arquivo e reporte ao usuario:
-     - Task type e input
-     - Iteracao atual / max
-     - Prompt ativo
-   - Delete o arquivo `.claude/ralph-loop.local.md`
-   - Informe: "Ralph Loop cancelado. Claude vai parar normalmente agora."
-3. Se NAO existir:
-   - Informe: "Nenhum Ralph Loop ativo neste projeto."
+### 1. Verificar loops ativos
 
-## Cleanup opcional
+Procure por runners ativos em `.claude/ralph-state/`:
 
-Pergunte ao usuario se quer manter os arquivos de progresso:
-- `.claude/ralph-progress-*.md` (checklist de criterios)
-- `.claude/ralph-review-findings.md` (findings de review)
-- `.claude/ralph-refactor-plan.md` (plano de refactoring)
+```bash
+ls .claude/ralph-state/*/runner.pid 2>/dev/null
+```
 
-Esses arquivos podem ser uteis como referencia mesmo apos cancelar o loop.
+Tambem verifique o legado:
+```bash
+test -f .claude/ralph-loop.local.md && echo "LEGACY_ACTIVE"
+```
+
+### 2. Se encontrar runner(s) ativo(s)
+
+Para cada runner ativo:
+
+1. Leia o `config.json` para obter task type e task id
+2. Leia o `journal.md` para resumo do progresso
+3. Leia o `progress.md` para status do checklist
+4. Mate o processo:
+   ```bash
+   kill $(cat .claude/ralph-state/<task-id>/runner.pid) 2>/dev/null
+   ```
+5. Remova o PID file:
+   ```bash
+   rm .claude/ralph-state/<task-id>/runner.pid
+   ```
+
+Reporte ao usuario:
+```
+Ralph Loop cancelado:
+- Task: <type> <id>
+- Iteracoes completadas: N
+- Progresso: X/Y criterios feitos
+- Ultimo journal entry: <resumo>
+```
+
+### 3. Se encontrar loop legado
+
+1. Leia `.claude/ralph-loop.local.md` para obter iteracao e task info
+2. Delete o arquivo
+3. Reporte: "Ralph Loop legado cancelado (iteracao N)"
+
+### 4. Se nenhum loop ativo
+
+Informe: "Nenhum Ralph Loop ativo neste projeto."
+
+### 5. Cleanup opcional
+
+Pergunte ao usuario:
+> "Quer manter os state files em `.claude/ralph-state/<id>/` para referencia? (journal, progress, logs)"
+> - Se sim: manter tudo exceto runner.pid
+> - Se nao: `rm -rf .claude/ralph-state/<id>/`

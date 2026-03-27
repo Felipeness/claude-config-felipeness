@@ -1,65 +1,133 @@
 ---
 name: ralph-refactor
-description: Autonomous refactoring loop. Applies refactoring steps incrementally, runs tests after each step, commits, and loops until the spec is fully implemented with green tests. Input — refactoring description or spec. Use for large refactorings that need incremental safe steps.
+description: Autonomous refactoring loop. Applies refactoring steps incrementally, runs tests after each step, commits, and loops with clean context until the spec is fully implemented with green tests. Input — refactoring description or spec.
 ---
 
-# Ralph Loop — Refactor
+# Ralph Loop v2 — Refactor
 
-Loop autonomo que aplica refactoring em passos incrementais, garantindo testes verdes a cada passo.
+Loop autonomo que aplica refactoring em passos incrementais com contexto limpo, garantindo testes verdes a cada passo.
 
 ## Input
 
-O usuario fornece a descricao do refactoring. Pode ser:
+O usuario fornece a descricao do refactoring:
 - Texto livre: "extrair shared pagination helpers"
-- Referencia a um arquivo de spec: "seguir o plano em REFACTOR_PLAN.md"
+- Referencia a spec: "seguir o plano em REFACTOR_PLAN.md"
 
-## Setup
+## Primeira Iteracao (interativa — VOCE FAZ ISSO AGORA)
 
-Ao receber o comando, IMEDIATAMENTE crie o state file `.claude/ralph-loop.local.md` no diretorio do projeto atual:
-
-```markdown
----
-iteration: 1
-max_iterations: 10
-completion_promise: DONE
-task_type: refactor
-task_input: <DESCRICAO_CURTA>
----
-
-[Ralph Loop — refactor: <DESCRICAO>]
-
-Voce esta em um loop autonomo de refactoring. A cada iteracao:
-
-1. Na PRIMEIRA iteracao:
-   - Analise o codebase pra entender o estado atual
-   - Crie um plano de refactoring em .claude/ralph-refactor-plan.md com passos numerados
-   - Cada passo deve ser pequeno o suficiente pra manter testes verdes
-   - Comece pelo passo 1
-
-2. Nas iteracoes SEGUINTES:
-   - Leia .claude/ralph-refactor-plan.md
-   - Identifique o proximo passo nao concluido
-   - Aplique o refactoring desse passo
-   - Rode testes (tsc --noEmit + suite de testes)
-   - Se testes falharem: corrija ANTES de prosseguir (nao va pro proximo passo com testes vermelhos)
-   - Commite: refactor(<SCOPE>): descricao do passo
-   - Marque o passo como concluido no plan file
-
-3. Quando TODOS os passos estiverem concluidos E testes passam:
-   - Faca um review final do codigo refatorado (verificar que nada quebrou)
-   - Output: <promise>DONE</promise>
-
-IMPORTANTE:
-- 1 passo por iteracao — refactoring seguro e incremental
-- NUNCA quebre testes — se um passo quebra algo, corrija na mesma iteracao
-- Se o plano precisar mudar (descobriu algo novo), atualize o plan file
-- Use a metodologia do skill refactoring (safe, structured)
-- NUNCA finja que terminou — so output <promise>DONE</promise> quando o plano estiver 100% feito
+### 1. Criar branch
+```bash
+git checkout -b refactor/<descricao-curta>
 ```
 
-## Apos criar o state file
+### 2. Analisar codebase
 
-1. Crie a branch: `refactor/<descricao-curta>` (se ainda nao existir)
-2. Analise o codebase relevante
-3. Crie o plano de refactoring com passos claros
-4. Comece pelo passo 1
+Antes de criar o plano:
+- Leia o codigo afetado
+- Identifique dependencias
+- Rode testes (baseline — todos devem estar verdes)
+- Entenda o escopo real do refactoring
+
+### 3. Criar state files
+
+Crie o diretorio: `.claude/ralph-state/<descricao-slug>/`
+
+**plan.md:**
+```markdown
+# Refactoring Plan — <descricao>
+
+## Objetivo
+<o que este refactoring resolve>
+
+## Steps
+
+### Step 1: <titulo>
+- [ ] O que fazer: <descricao detalhada>
+- Arquivos afetados: <lista>
+- Risco: baixo|medio|alto
+- Rollback: <como reverter se quebrar>
+
+### Step 2: <titulo>
+- [ ] O que fazer: <descricao>
+- Arquivos afetados: <lista>
+- Risco: baixo|medio|alto
+- Rollback: <como reverter>
+
+...
+```
+
+**progress.md:**
+```markdown
+# Progress — Refactor: <descricao>
+
+## Steps
+- [ ] Step 1: <titulo>
+- [ ] Step 2: <titulo>
+- [ ] ...
+
+## Status
+- Total: N steps
+- Feitos: 0
+- Pendentes: N
+- Testes: baseline verde
+```
+
+**journal.md:**
+```markdown
+# Ralph Journal — Refactor: <descricao>
+
+Task: <descricao do refactoring>
+Tipo: refactor
+Inicio: <data/hora>
+Baseline: todos os testes verdes (N testes)
+```
+
+**prompt.md:**
+```markdown
+Voce esta aplicando um refactoring incremental: <descricao>.
+
+## Abordagem
+
+1. Leia plan.md — identifique o proximo step pendente
+2. Leia o step em detalhe (arquivos afetados, rollback)
+3. Aplique o refactoring desse step
+4. Rode testes (tsc --noEmit + suite de testes)
+5. Se testes FALHAREM:
+   - Tente corrigir na mesma iteracao
+   - Se nao conseguir, reverta o step (rollback) e registre no journal
+6. Se testes PASSAREM:
+   - Commite: refactor(<scope>): descricao do step
+   - Marque o step como feito no progress.md e plan.md
+7. Se TODOS os steps feitos E testes verdes:
+   - Faca review final (verificar que nada quebrou)
+   - Output: <promise>DONE</promise>
+
+## Regras
+- 1 step por iteracao
+- NUNCA quebre testes — se um step quebra, corrija ou reverta
+- Se o plano precisar mudar (descobriu algo novo), atualize plan.md
+- Commits incrementais — cada step e um commit separado
+```
+
+### 4. Aplicar o primeiro step
+
+- Aplique o refactoring
+- Rode testes (devem continuar verdes)
+- Commite
+- Atualize progress.md, plan.md e journal.md
+
+### 5. Lancar o runner em background
+
+```bash
+node ~/.claude/scripts/ralph-runner.js \
+  --task-type refactor \
+  --task-id "<descricao-slug>" \
+  --max-iterations 10 \
+  --completion-promise "DONE" \
+  --cwd "$(pwd)" &
+```
+
+Informe ao usuario:
+- "Ralph Refactor lancado em background"
+- "Monitore com: `tail -f .claude/ralph-state/<slug>/output.log`"
+- "Cancele com: `/ralph-cancel`"
