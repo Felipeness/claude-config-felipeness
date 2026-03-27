@@ -17,13 +17,17 @@ O usuario fornece:
 
 ### Fase 1 — Reconhecimento (NAO escreva codigo)
 
-1. Extraia `fileKey` e `nodeId` da URL do Figma
-2. Chame `get_metadata(fileKey, nodeId)` para entender a estrutura completa
-3. Chame `get_screenshot(fileKey, nodeId)` para referencia visual
-4. Chame `get_variable_defs(fileKey, nodeId)` para TODOS os design tokens
-5. Chame `get_code_connect_map(fileKey)` para ver mapeamentos existentes
+1. Extraia `fileKey` e `nodeId` da URL do Figma (converter `-` para `:` no nodeId da URL)
+2. Chame `get_variable_defs(fileKey, nodeId)` para TODOS os design tokens — SEMPRE primeiro
+3. Chame `get_design_context(fileKey, nodeId)` para a representacao estruturada (React+Tailwind como referencia, NAO como codigo final)
+4. Se `get_design_context` truncar ou for muito grande: chame `get_metadata(fileKey, nodeId)` e busque child nodes individualmente
+5. Chame `get_screenshot(fileKey, nodeId)` para referencia visual — este e o SOURCE OF TRUTH
+6. Chame `get_code_connect_map(fileKey)` para ver mapeamentos existentes
+7. Chame `search_design_system` para verificar componentes existentes na library
 
 Registre TUDO que encontrar. Nao perca nenhum token.
+
+**IMPORTANTE:** Se o frame tiver annotations, remova-as antes de chamar `get_design_context` (bug conhecido que causa falha silenciosa).
 
 ### Fase 2 — Extracao do Design System
 
@@ -84,27 +88,82 @@ Para cada tela/frame do Figma:
 1. Chame `get_design_context(fileKey, nodeId)` para o frame especifico
 2. Chame `get_screenshot(fileKey, nodeId)` para referencia visual
 3. **Analise primeiro:** liste quais componentes base usar, layout (flex/grid), tokens
-4. **Implemente:** usando os componentes e tokens da Fase 3
-5. **Compare:** visualmente com o screenshot
+
+**Implementar EM CAMADAS (nunca tudo de uma vez):**
+1. **Layout** — estrutura flex/grid, sizing, posicionamento, gaps
+2. **Tipografia** — font-family, size, weight, line-height, letter-spacing
+3. **Cores** — backgrounds, text colors, border colors
+4. **Detalhes** — shadows, border-radius, opacity, hover states
+5. **Responsividade** — breakpoints mobile/tablet/desktop
 
 Se o frame for grande (> 12K tokens):
 - Use `get_metadata` para mapear a estrutura
 - Busque child nodes individualmente
-- Implemente de cima pra baixo (header → hero → sections → footer)
+- Implemente secao por secao: header → hero → sections → footer
+- Cada secao passa pelo measurement loop da Fase 5 antes de seguir para a proxima
 
-### Fase 5 — Validacao Pixel-Perfect
+### Fase 5 — Measurement Loop (OBRIGATORIO para toda implementacao)
 
-Para superficies criticas (landing pages, telas de marketing):
+O measurement loop e o que fecha os ultimos 20-35% de fidelidade. NUNCA pule esta fase.
 
-1. Rode o dev server
-2. Use Playwright para medir valores renderizados:
-   - `getComputedStyle()` para font-size, color, padding, margin
-   - `getBoundingClientRect()` para dimensoes e posicao
-3. Compare com specs do Figma
-4. Alimente deltas numericos pro Claude corrigir:
-   - "font-size e 28px, spec diz 24px — corrigir"
-   - "gap entre header e hero e 4px, spec diz 8px — corrigir"
-5. Repita ate todos os deltas estarem dentro de 1px de tolerancia
+**Pre-requisito:** Dev server rodando (verifique ou inicie com o comando do projeto).
+
+**Loop:**
+
+1. **Navegar** via Playwright MCP:
+   - `browser_navigate` para a URL local (ex: `http://localhost:3000/pagina`)
+   - `browser_resize` para o mesmo viewport do frame Figma (ex: 1440x900 ou 375x812)
+
+2. **Capturar** screenshot do resultado renderizado:
+   - `browser_take_screenshot` — guardar como referencia do estado atual
+
+3. **Comparar** usando vision do Claude:
+   - Colocar lado a lado: screenshot do Figma (Fase 1) vs screenshot do browser
+   - Listar CADA diferenca em formato tabular:
+     ```
+     | Elemento        | Propriedade    | Figma (esperado) | Browser (atual) |
+     |----------------|----------------|------------------|-----------------|
+     | hero-title     | font-size      | 48px             | 42px            |
+     | card-container | padding        | 24px             | 16px            |
+     | cta-button     | background     | var(--primary)   | #1a73e8 (hard)  |
+     ```
+
+4. **Medir valores computados** para confirmar diferencas:
+   ```javascript
+   // Via browser_execute_javascript
+   const el = document.querySelector('.hero-title');
+   const styles = getComputedStyle(el);
+   JSON.stringify({
+     fontSize: styles.fontSize,
+     lineHeight: styles.lineHeight,
+     color: styles.color,
+     padding: styles.padding,
+     margin: styles.margin,
+     gap: styles.gap
+   });
+   ```
+   ```javascript
+   // Para dimensoes e posicao
+   const rect = document.querySelector('.hero-title').getBoundingClientRect();
+   JSON.stringify({ width: rect.width, height: rect.height, top: rect.top, left: rect.left });
+   ```
+
+5. **Corrigir** cada diferenca no codigo — uma por uma, da mais visivel para a menos
+
+6. **Repetir** de 1 ate convergir:
+   - Max **4 iteracoes** por secao
+   - Tolerancia: **1px** para spacing/sizing, **deltaE < 3** para cores
+   - Se apos 4 iteracoes houver diferencas > 2px, reportar ao usuario com lista de deltas
+
+7. **Responsive check** (se aplicavel):
+   - Repetir o loop em breakpoints: mobile (375px), tablet (768px), desktop (1440px)
+   - Comparar cada breakpoint com o frame Figma correspondente
+
+**Dicas para o loop funcionar bem:**
+- Comparar SECAO por secao, nao pagina inteira — foco em 1 area por vez
+- Se uma diferenca persiste apos 2 correcoes, verificar se e heranca de CSS ou conflito de especificidade
+- Fonts podem ter diferenca de 1-2px por rendering engine — isso e normal
+- Anti-aliasing e subpixel rendering causam ~2% de diferenca em screenshots — nao tentar corrigir
 
 ## Regras de CSS
 
