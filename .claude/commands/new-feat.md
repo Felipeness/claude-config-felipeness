@@ -11,7 +11,7 @@ Plan and implement a new feature: $ARGUMENTS
 0. **Branch Creation**
    ```bash
    git checkout main && git pull
-   git checkout -b feat/<feature-name>   # ou feat/TICKET-desc se houver Jira
+   git checkout -b feat/<feature-name>   # ou feat/TICKET-desc se houver card
    ```
 
 1. **Research & Analysis**

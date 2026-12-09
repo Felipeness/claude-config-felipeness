@@ -81,7 +81,7 @@ documentação.
 ### Por que não medir aninhamento por indentação
 
 Indentação conta continuação de linha, dict multilinha e chamada encadeada como se fossem
-aninhamento. Medindo o `auth/policies.py` de um serviço:
+aninhamento. Medindo um `auth/policies.py` real:
 
 | Método | Funções | > 20 linhas | nesting ≥ 3 |
 |---|---|---|---|
@@ -127,18 +127,18 @@ um linter genérico:
 |---|---|
 | Listener de `message` sem checar `event.origin` | front web, mergeado com o buraco aberto |
 | `postMessage` com `targetOrigin: '*'` | mesma família |
-| Endpoint devolvendo o bearer do próprio chamador | front web `GET /token`, em produção |
+| Endpoint devolvendo o bearer do próprio chamador | `GET /token`, ficou em produção |
 | Literal sensível montado por `join` | `['Bearer',' '].join('')`, evasão de detector |
 | Valor PHP em literal JS por `echo` cru | template PHP legado |
-| `jwt.decode` sem verificar assinatura | incidente de token, token revogado seguia válido |
-| Allowlist hardcoded | `ALLOWED_USERS` divergiu entre dois serviços, interseção de 3 |
+| `jwt.decode` sem verificar assinatura | token revogado seguia válido |
+| Allowlist hardcoded | a mesma allowlist divergiu entre dois serviços |
 
-Mais dois estruturais: **flag escrita e nunca lida** no repositório (o
-`internal_only_flag` que prometia uma garantia que o código não implementava) e
+Mais dois estruturais: **flag escrita e nunca lida** no repositório (uma
+flag que prometia uma garantia que o código não implementava) e
 **arquivos irmãos com 60%+ de linhas idênticas no mesmo diff, quando o diff introduz ou
-aumenta essa semelhança** (as duas páginas do front web, editadas em paralelo com patch
+aumenta essa semelhança** (duas páginas de um front, editadas em paralelo com patch
 idêntico em 8 PRs seguidas sem ninguém apontar). O par também é medido na base do diff:
-gêmeos que já nasceram assim, como dois módulos irmãos, recebendo patch paralelo com
+gêmeos que já nasceram assim, como dois módulos irmãos por arquitetura, recebendo patch paralelo com
 similaridade estável não reportam nada — a folga é o maior entre 2 pontos percentuais e
 2 linhas comuns líquidas no lado menor do par.
 
@@ -153,8 +153,8 @@ JavaScript não tem non-null assertion, e `// janela baixa!)` não é código.
 
 Os eixos por linha distinguem diff vazio de contexto ausente: arquivo tocado só com
 remoção fica em silêncio (o legado não é do diff), enquanto arquivo novo, untracked ou
-fora de repo é analisado inteiro. Sem essa distinção, a remoção de Pusher no uma PR antiga
-acusava uma flag de `window` que estava no `arquivo legado` desde sempre.
+fora de repo é analisado inteiro. Sem essa distinção, a remoção de uma lib
+acusava uma flag de `window` que estava no arquivo legado desde sempre.
 
 **Um gate que grita errado é um gate que ninguém lê.** Se aparecer falso positivo, aperte a
 regra no `desenho.py` e rode a bateria antes de commitar. Ela vive no fim deste arquivo.
@@ -297,9 +297,8 @@ recente, e a que fica referencia as outras.
 ## Bateria de regressão dos detectores
 
 Antes de mexer no `desenho.py`, garanta que estes sete continuam com o resultado esperado.
-Os fixtures são o código real dos incidentes. Os casos de irmãos (7, 7b e 7c) rodam
-sozinhos: `bash scripts/bateria_irmaos.sh`. O caso 15 também, com o commit real como
-fixture: `bash scripts/bateria_estado_window.sh`.
+Os casos de irmãos (7, 7b e 7c) rodam
+sozinhos: `bash scripts/bateria_irmaos.sh`. O caso 15 também: `bash scripts/bateria_estado_window.sh`.
 
 | # | Caso | Esperado |
 |---|---|---|

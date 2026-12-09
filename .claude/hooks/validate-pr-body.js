@@ -1,14 +1,15 @@
 // Hook: PostToolUse (Bash)
 // Validates PR title and body after `gh pr create`
-// Checks: Jira link, defensive phrases, conventional commit title
+// Checks: card link, defensive phrases, conventional commit title
 // Advisory only (exit 0) — warns via additionalContext
 
 const VALID_TYPES = ['feat', 'fix', 'chore', 'refactor', 'docs', 'test', 'style', 'perf', 'ci', 'build', 'revert']
 const TYPES_RE = VALID_TYPES.join('|')
 const TITLE_RE = new RegExp(`^(${TYPES_RE})(\\([a-zA-Z0-9_./-]+\\))?: [a-z]`)
 
-const JIRA_LINK_RE = /Jira:\s*https:\/\/empresa\.atlassian\.net\/browse\//
-const JIRA_NA_RE = /Jira:\s*N\/A/
+// Aceita qualquer tracker; `Jira:` continua valendo para PRs antigas
+const CARD_LINK_RE = /(Card|Jira):\s*https?:\/\/\S+/
+const CARD_NA_RE = /(Card|Jira):\s*N\/A/
 
 const DEFENSIVE_PHRASES = [
   'what is not included',
@@ -35,18 +36,18 @@ process.stdin.on('end', () => {
     const body = extractBody(command)
     const title = extractTitle(command)
 
-    // Rule 1: Jira link
+    // Rule 1: card link
     if (body) {
-      if (!JIRA_LINK_RE.test(body) && !JIRA_NA_RE.test(body)) {
+      if (!CARD_LINK_RE.test(body) && !CARD_NA_RE.test(body)) {
         warnings.push(
-          '[PR-BODY] Missing Jira reference in PR body.',
-          'Expected: `Jira: https://empresa.atlassian.net/browse/PROJ-XXXX` or `Jira: N/A (chore/infra)`'
+          '[PR-BODY] Missing card reference in PR body.',
+          'Expected: `Card: <link do card>` or `Card: N/A (chore/infra)`'
         )
       }
     } else {
       warnings.push(
-        '[PR-BODY] Could not extract PR body from command. Ensure it contains a Jira reference.',
-        'Expected: `Jira: https://empresa.atlassian.net/browse/PROJ-XXXX` or `Jira: N/A (chore/infra)`'
+        '[PR-BODY] Could not extract PR body from command. Ensure it contains a card reference.',
+        'Expected: `Card: <link do card>` or `Card: N/A (chore/infra)`'
       )
     }
 

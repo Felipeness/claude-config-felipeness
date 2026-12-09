@@ -46,8 +46,8 @@ def linhas_add(path, base):
     """Linhas adicionadas pelo diff. None = sem contexto git (fora de repo, base
     inexistente, arquivo untracked): quem chama decide o fallback. Conjunto vazio
     e resposta CONFIAVEL: o diff so remove linhas nesse arquivo, e os eixos por
-    linha devem ficar em silencio, nao varrer o legado (arquivo legado do uma PR antiga:
-    diff de remocao de Pusher acusava flag de window de 2019)."""
+    linha devem ficar em silencio, nao varrer o legado (um diff de
+    remocao de lib acusava flag de window de anos atras)."""
     try:
         r1 = subprocess.run(["git", "diff", "-U0", base + "...HEAD", "--", path],
                             capture_output=True, timeout=30)
@@ -99,7 +99,7 @@ def eixo_cqs(path, L, ML, funcs, adds):
             continue
         # FALHOU so pra funcao que o diff tocou (interseccao no fonte CRU,
         # porque adds guarda linhas cruas). Query legada com escrita em
-        # arquivo de delecao pura nao e a entrega (uma PR antiga: remocao de 9
+        # arquivo de delecao pura nao e a entrega (remocao de 9
         # linhas reprovada por getEndpoint* de 95 linhas intocado).
         # So linha DISTINTIVA conta como toque: um `}` adicionado em outra
         # funcao colide por texto com o `}` de qualquer funcao legada.
@@ -292,11 +292,11 @@ def padroes_conhecidos(path, L, codigo, adds):
 
     def na_entrega(m):
         # Achado so vale ancorado em linha que o diff adicionou. Legado vizinho
-        # de um edit de 1 linha nao e a entrega (uma PR antiga: troca de initJs num
+        # de um edit de 1 linha nao e a entrega (troca de 1 linha num
         # .phtml reprovada por `echo` cru de anos atras no mesmo arquivo).
         return L[src[:m.start()].count("\n")] in adds
 
-    # 1. listener de postMessage sem checar origem (front web)
+    # 1. listener de postMessage sem checar origem 
     for m in re.finditer(r"addEventListener\(\s*['\"]message['\"]", src):
         if not na_entrega(m):
             continue
@@ -312,7 +312,7 @@ def padroes_conhecidos(path, L, codigo, adds):
         falhou("postMessage com targetOrigin `*` (fixe a origem)",
                f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 3. endpoint devolvendo o proprio token do chamador (front web GET /token)
+    # 3. endpoint devolvendo o proprio token do chamador (GET /token)
     #    Exige registro de rota + leitura do header authorization + resposta cujo CORPO
     #    carrega o token. Um 401 `{error: 'No token'}` nao conta: sem esse filtro todo
     #    middleware de auth vira falso positivo.
@@ -345,7 +345,7 @@ def padroes_conhecidos(path, L, codigo, adds):
         falhou("literal sensivel montado por `join` (isso engana o detector, "
                "nao corrige a causa)", f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 5. valor PHP interpolado dentro de literal JS (template PHP legado)
+    # 5. valor PHP interpolado dentro de literal JS 
     for m in re.finditer(r"['\"]\s*<\?(php)?\s*echo", src):
         if not na_entrega(m):
             continue
@@ -361,7 +361,7 @@ def padroes_conhecidos(path, L, codigo, adds):
             atencao("token decodificado sem verificar assinatura (`decode` nao valida nada)",
                     f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 7. multiplas fontes de verdade para allowlist (dois serviços ALLOWED_USERS)
+    # 7. multiplas fontes de verdade para allowlist 
     for m in re.finditer(r"^\s*([A-Z][A-Z0-9_]*(?:USERS|ALLOWLIST|WHITELIST|ADMINS))\s*=\s*[\[\(]",
                          src, re.M):
         if not na_entrega(m):
@@ -369,7 +369,7 @@ def padroes_conhecidos(path, L, codigo, adds):
         atencao(f"allowlist hardcoded `{m.group(1)}`: garanta fonte unica e teste que falha "
                 f"se divergir", f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 8. flag escrita e nunca lida (internal_only_flag)
+    # 8. flag escrita e nunca lida 
     for m in re.finditer(r"\[['\"](\w{8,})['\"]\]\s*=\s*(True|true)", src):
         if not na_entrega(m):
             continue
@@ -427,8 +427,8 @@ def linhas_na_base(base, path):
 
 def avaliar_par_irmaos(base, item_a, item_b):
     """O par so falha quando o diff INTRODUZ ou AUMENTA a semelhanca. Gemeos
-    pre-existentes por arquitetura (dois módulos irmãos) recebem patch paralelo
-    legitimo com similaridade estavel, e isso nao e o incidente do front web."""
+    pre-existentes por arquitetura  recebem patch paralelo
+    legitimo com similaridade estavel, e isso nao e o incidente."""
     (pa, la), (pb, lb) = item_a, item_b
     agora = similaridade_irmaos(la, lb)
     if agora < LIMIAR_IRMAOS:
@@ -448,7 +448,7 @@ def avaliar_par_irmaos(base, item_a, item_b):
 
 
 def duplicacao_entre_arquivos(paths, base):
-    """Arquivos irmaos quase identicos no mesmo diff (front web: 2 paginas iguais)."""
+    """Arquivos irmaos quase identicos no mesmo diff (2 paginas iguais)."""
     conteudo = {}
     for p in paths:
         if not os.path.isfile(p):
