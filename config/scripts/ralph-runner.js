@@ -5,9 +5,20 @@
 // Supports multi-phase execution (implement → test → perf → docs → PR).
 // State persists via files in .claude/ralph-state/<task-id>/
 
-const { execSync } = require('child_process')
+const { execSync, execFileSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
+
+// Destrutivos negados em qualquer modo: deny vale mesmo em bypassPermissions
+const ALWAYS_DENIED = [
+  'Bash(git push --force*)',
+  'Bash(git push -f*)',
+  'Bash(git reset --hard*)',
+  'Bash(rm -rf /*)',
+  'Bash(rm -rf ~*)'
+]
+
+const PERMISSION_MODES = ['auto', 'acceptEdits', 'dontAsk', 'bypassPermissions']
 
 // --- CLI Argument Parsing ---
 
@@ -361,9 +372,12 @@ function runClaude(prompt, cwd, stateDir, iteration) {
   const promptFile = path.join(stateDir, `.prompt-iter-${iteration}.tmp`)
   fs.writeFileSync(promptFile, prompt)
 
+  // config.json de run antigo nao tem o campo: mantem o comportamento de antes
+  const permissionMode = taskConfig.permissionMode ?? 'bypassPermissions'
   const claudeArgs = [
     '-p', prompt,
-    '--dangerously-skip-permissions',
+    '--permission-mode', permissionMode,
+    '--disallowedTools', ...ALWAYS_DENIED,
     '--output-format', 'text',
     '--max-turns', String(taskConfig.maxTurns)
   ]
@@ -372,10 +386,11 @@ function runClaude(prompt, cwd, stateDir, iteration) {
     claudeArgs.push('--model', taskConfig.model)
   }
 
-  log(stateDir, `Running: claude -p [prompt] --dangerously-skip-permissions --max-turns ${taskConfig.maxTurns}`)
+  log(stateDir, `Running: claude -p [prompt] --permission-mode ${permissionMode} --max-turns ${taskConfig.maxTurns}`)
 
   try {
-    const output = execSync(`claude ${claudeArgs.map(a => `"${a}"`).join(' ')}`, {
+    // sem shell: o prompt carrega journal e codigo, e aspas/$() nele virariam comando
+    const output = execFileSync('claude', claudeArgs, {
       cwd,
       encoding: 'utf8',
       maxBuffer: 50 * 1024 * 1024,
@@ -412,7 +427,8 @@ function parseArgs(args) {
     cwd: process.cwd(),
     help: false,
     maxTurns: 50,
-    model: null
+    model: null,
+    permissionMode: 'bypassPermissions'
   }
 
   for (let i = 0; i < args.length; i++) {
@@ -441,6 +457,9 @@ function parseArgs(args) {
       case '--model':
         config.model = args[++i]
         break
+      case '--permission-mode':
+        config.permissionMode = args[++i]
+        break
     }
   }
 
@@ -461,6 +480,10 @@ function validateConfig(config) {
     console.error(`Error: --task-type must be one of: ${validTypes.join(', ')}`)
     process.exit(1)
   }
+  if (!PERMISSION_MODES.includes(config.permissionMode)) {
+    console.error(`Error: --permission-mode must be one of: ${PERMISSION_MODES.join(', ')}`)
+    process.exit(1)
+  }
 }
 
 function printHelp() {
@@ -478,6 +501,8 @@ OPTIONS:
   --cwd <path>                Working directory (default: current)
   --max-turns <n>             Max turns per claude -p call (default: 50)
   --model <model>             Model override (e.g., sonnet, opus)
+  --permission-mode <mode>    bypassPermissions (default; hooks and ALWAYS_DENIED still apply),
+                              auto (classifier blocks risky actions), acceptEdits or dontAsk
   -h, --help                  Show this help
 
 PHASE ORCHESTRATION:
@@ -509,6 +534,7 @@ function writeConfig(stateDir, config) {
     completionPromise: config.completionPromise,
     maxTurns: config.maxTurns,
     model: config.model,
+    permissionMode: config.permissionMode,
     cwd: config.cwd,
     startedAt: new Date().toISOString()
   }, null, 2))
@@ -545,6 +571,13 @@ function log(stateDir, message) {
 
 function notify(message) {
   try {
+    if (process.platform === 'darwin') {
+      execFileSync('osascript', ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Ralph Loop"', '-e', 'end run', message], {
+        stdio: 'ignore',
+        timeout: 10000,
+      })
+      return
+    }
     execSync(
       `powershell -NoProfile -Command "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(5000, 'Ralph Loop', '${message.replace(/'/g, "''")}', 'Info'); Start-Sleep -Seconds 2; $n.Dispose()"`,
       { stdio: 'ignore', timeout: 10000 }
