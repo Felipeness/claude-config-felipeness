@@ -25,7 +25,7 @@ O runner aceita qualquer identificador como `--task-id`. Detecte o modo pelo inp
 | Branch | `feat/PROJ-1234-descricao-curta` | `feat/add-csv-export` |
 | Commit | `feat(PROJ-1234): descricao` | `feat: descricao` (sem scope) |
 | Titulo do PR | `feat(PROJ-1234): titulo` | `feat: titulo` |
-| Linha Jira no PR | `Jira: https://empresa.atlassian.net/browse/PROJ-1234` | `Jira: N/A (freeform)` |
+| Linha do card no PR | `Card: <link do card>` | `Card: N/A (freeform)` |
 
 > Daqui pra frente, `<TASK_ID>` = ticket OU slug, e `<SCOPE>` = `(PROJ-1234)` no modo Jira ou **vazio** no freeform. Sempre respeite as convencoes de commit/branch da CLAUDE.md (hook valida).
 
@@ -241,7 +241,7 @@ TUDO esta feito. Abra o PR final.
    - <testes adicionados>
    - Coverage: <N>%
 
-   Jira: <modo Jira: https://empresa.atlassian.net/browse/PROJ-1234 | freeform: N/A (freeform)>
+   Card: <modo Jira: link do card | freeform: N/A (freeform)>
    EOF
    )"
    ```

@@ -55,6 +55,28 @@ function cwdDoComando(cmd) {
 }
 
 /**
+ * Base da PR, lida do proprio comando.
+ *
+ * Sem isso o gate media sempre contra `origin/master`, mesmo numa PR que aponta
+ * pra `develop`, e capturava a divergencia inteira entre as duas branches: uma
+ * espelha de 1 commit reprovava por `any`, CQS e `.replaceAll` de arquivos que
+ * nem estavam no diff. Prefixa com `origin/` porque base de PR e sempre branch
+ * remota, e a ref local pode estar atrasada (era o caso: develop local 38
+ * commits atras, o gate lia 19 arquivos alheios).
+ *
+ * Procura so na parte anterior ao `--body` pra nao casar com um `--base` que
+ * apareca dentro do texto da descricao.
+ */
+function baseDoComando(cmd) {
+  const antesDoCorpo = cmd.split('--body')[0]
+  const padrao = /(?:^|\s)(?:--base|-B)[\s=]+(?:"([^"]+)"|'([^']+)'|([^\s&|;]+))/
+  const m = padrao.exec(antesDoCorpo)
+  const base = m && (m[1] || m[2] || m[3])
+  if (!base) return null
+  return base.startsWith('origin/') ? base : 'origin/' + base
+}
+
+/**
  * Git Bash entrega `/c/Users/...`, que o fs do Node no Windows nao resolve.
  * Sem esta traducao o gate caia no fallback e voltava a medir o repo errado.
  */
@@ -78,10 +100,13 @@ process.stdin.on('end', () => {
     saida({ systemMessage: 'Gate verificar-entrega pulado por --no-gate.' })
   }
 
+  const base = baseDoComando(cmd)
+  const argumentos = base ? [CHECK, base] : [CHECK]
+
   let stdout = ''
   let falhou = false
   try {
-    stdout = execFileSync('bash', [CHECK], {
+    stdout = execFileSync('bash', argumentos, {
       cwd: cwdDoComando(cmd),
       encoding: 'utf8',
       timeout: 120000,

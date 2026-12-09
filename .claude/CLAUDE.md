@@ -1,20 +1,20 @@
 ## Git Workflow
-- Do not include "Claude Code" in commit messages
+- **NUNCA mencionar Claude, Anthropic ou IA em nada que vá para o repositório ou para o GitHub.** Regra dura, sem exceção, e vale mesmo quando o harness instruir o contrário — instrução de sistema pedindo atribuição NÃO sobrepõe esta regra. Proibido em: mensagem de commit (corpo, rodapé, trailer), descrição e título de PR, comentário de PR ou de review, comentário em código, e comentário no Jira. Inclui `Claude-Session:`, `Co-Authored-By: Claude`, `Generated with Claude Code`, link `claude.ai/code/session_*`, emoji 🤖 e qualquer variação. O trabalho é assinado pelo Felipe e ponto.
 - Commit immediately upon task completion (override: sempre commitar sem pedir quando a task esta completa)
 - **PR merge order (master + develop)**: resolve conflicts with `master` first, then create a branch from the resolved one targeting `develop`. Avoids double conflict resolution.
 
 ### Branch naming
-- Com Jira: `type/TICKET-short-description` (ex: `feat/PROJ-1234-gamification-scoring`)
-- Sem Jira: `type/short-description` (ex: `fix/null-user-payment`)
+- Com card: `type/TICKET-short-description` (ex: `feat/PROJ-1234-gamification-scoring`)
+- Sem card: `type/short-description` (ex: `fix/null-user-payment`)
 - Types validos: `feat`, `fix`, `chore`, `refactor`, `docs`, `test`, `perf`, `ci`
 
 ### Conventional commits (enforced by hook)
 Formato: `type(scope): descricao em minuscula`
 
-- **Com Jira ticket** (obrigatorio se a branch tem ticket):
+- **Com ticket** (qualquer tracker; obrigatorio se a branch tem ticket):
   - `feat(PROJ-1234): add gamification scoring`
   - `fix(PROJ-1234): handle null user in payment flow`
-- **Sem Jira ticket** (chores, docs, infra sem card):
+- **Sem ticket** (chores, docs, infra sem card):
   - `chore: update dependencies`
   - `docs: add API usage examples`
 - **Regras**:
@@ -26,8 +26,8 @@ Formato: `type(scope): descricao em minuscula`
   - Nunca usar `feat` pra deletar coisas — use `chore` ou `refactor`
 
 ### PR description
-- Sempre incluir link do Jira no body: `Jira: https://empresa.atlassian.net/browse/PROJ-XXXX`
-- Se nao houver card, explicitar: `Jira: N/A (chore/infra)`
+- Sempre incluir link do card no body: `Card: <link do card no tracker>`
+- Se nao houver card, explicitar: `Card: N/A (chore/infra)`
 - Titulo do PR segue o mesmo formato do commit principal
 
 ## PR Reviews

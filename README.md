@@ -111,11 +111,9 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 │   ├── task-created-validate.js # Min description length on TaskCreated
 │   ├── teammate-idle-check.js   # Keeps teammates working while pending tasks exist
 │   ├── typecheck-after-edit.js  # Incremental tsc --noEmit (3s cap, drive-letter safe)
-│   └── validate-pr-body.js      # Jira link + conventional title + no defensive phrases
-├── rules/
-│   └── figma-design-system.md # Regras Figma-to-code
-└── teams/
-    └── default/inboxes/      # Team configs (t3-implementer, team-lead)
+│   └── validate-pr-body.js      # Card link + conventional title + no defensive phrases
+└── rules/
+    └── figma-design-system.md # Regras Figma-to-code
 ```
 
 ---
