@@ -44,6 +44,12 @@
           },
           {
             "type": "command",
+            "command": "node ~/.claude/hooks/csharp-after-edit.js",
+            "timeout": 15,
+            "statusMessage": "Regras de C#..."
+          },
+          {
+            "type": "command",
             "command": "node ~/.claude/hooks/pipeline-gate.js",
             "timeout": 10,
             "statusMessage": "Checking pipeline gates..."

@@ -25,6 +25,15 @@ ESCRITA = re.compile(
     r"\.Publish(Async)?\(|\.Send(Async)?\(|BasicPublish|"
     r"\b(_\w+|this\.\w+)\.(Add|Remove|Clear|Set\w*|Insert\w*|Delete\w*|Save\w*|Update\w*)\(")
 
+# Pasta de regra de negocio: ali, `throw` novo costuma ser fluxo esperado
+# (codigo errado, cota, estado) que deveria voltar como ErrorOr.
+CAMADA_DE_NEGOCIO = re.compile(r"(^|/)(Domain|Handlers?|Use[Cc]ases?|Services|Application)/")
+# Guarda de programacao: argumento invalido, estado impossivel, nao implementado.
+# Isso e exception de verdade, nao erro de negocio.
+EXCECAO_DE_PROGRAMACAO = re.compile(
+    r"throw new (Argument(Null|OutOfRange)?Exception|NotImplementedException|NotSupportedException|"
+    r"UnreachableException|ObjectDisposedException|OperationCanceledException)\b")
+
 CAMPO_STATIC_MUTAVEL = (
     r"^\s*(public|private|protected|internal)?\s*static\s+(?!readonly|class|void|async|extern|partial|"
     r"abstract|implicit|explicit|operator|record|struct|interface)[\w<>\[\],?.\s]+\s+\w+\s*(=[^>]|;)")
@@ -62,6 +71,43 @@ def jwt_sem_validar(arq, a):
                 "lê JWT sem validar assinatura: só vale se o token acabou de vir do IAM nesta mesma chamada")
 
 
+def excecao_de_negocio(arq, a):
+    if not CAMADA_DE_NEGOCIO.search(arq.path):
+        return
+    for i, linha in enumerate(arq.ML):
+        if arq.adicionada(i) and re.search(r"\bthrow new \w+", linha) and not EXCECAO_DE_PROGRAMACAO.search(linha):
+            a.atencao("throw na camada de negócio: se é erro esperado (código errado, cota, estado), "
+                      "devolva ErrorOr e deixe a exceção para o inesperado",
+                      f"{arq.path}:{i + 1}: {arq.L[i].strip()[:110]}")
+
+
+def guarda_repetida(arq, a):
+    """`NationalMobile(x) ?? throw ...` em varios lugares: a validacao quer morar
+    num tipo com Parse, que ja nasce valido."""
+    por_chamada = {}
+    for i, linha in enumerate(arq.ML):
+        for m in re.finditer(r"\b(\w+)\s*\([^;]*?\)\s*\?\?\s*throw\s+new\b", linha):
+            por_chamada.setdefault(m.group(1), []).append(i)
+    for chamada, linhas in por_chamada.items():
+        if len(linhas) >= 2 and any(arq.adicionada(i) for i in linhas):
+            a.atencao(f"`{chamada}(...) ?? throw` repetido {len(linhas)}x: extraia um tipo com Parse "
+                      "que devolve ErrorOr (smart constructor)",
+                      f"{arq.path}:{linhas[0] + 1}")
+
+
+def lista_por_cadeia_de_if(arq, a):
+    """Tres ou mais `if (...) lista.Add(...)` na mesma lista: vira tabela de
+    regras (nome, predicado) filtrada por LINQ."""
+    adicoes = {}
+    for m in re.finditer(r"\bif\s*\([^;{]*\)\s*\{?\s*(\w+)\.Add\(", arq.mascarado):
+        adicoes.setdefault(m.group(1), []).append(arq.linha_de(m.start()))
+    for lista, linhas in adicoes.items():
+        if len(linhas) >= 3 and any(arq.adicionada(i) or arq.adicionada(i + 2) for i in linhas):
+            a.atencao(f"{len(linhas)} `if (...) {lista}.Add(...)` seguidos: troque por tabela de "
+                      "regras (nome, predicado) + LINQ",
+                      f"{arq.path}:{linhas[0] + 1}")
+
+
 def io_em_laco(arq, a):
     a.io_em_laco(arq, r"\b(foreach|for|while)\s*\(", r"\bawait\s|\.Execute\w*\(|\.Query\w*\(",
                  "I/O dentro de laço (N+1): busque em lote ou use Task.WhenAll com limite")
@@ -77,4 +123,5 @@ def cqs(arq, a):
 
 
 if __name__ == "__main__":
-    sys.exit(rodar([linhas, catch_vazio, jwt_sem_validar, io_em_laco, cqs], "C#"))
+    sys.exit(rodar([linhas, catch_vazio, jwt_sem_validar, io_em_laco, cqs,
+                    excecao_de_negocio, guarda_repetida, lista_por_cadeia_de_if], "C#"))

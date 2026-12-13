@@ -59,21 +59,21 @@ const REGRAS = [
 const fs = require('fs')
 const path = require('path')
 
-// Marcadores de linguagem na raiz do repo -> modulo do gate verificar-entrega.
-// O gate roteia sozinho pelo diff; isto so diz qual SKILL.md de linguagem ler.
-const MODULOS = [
-  ['verificar-entrega-node', (n) => n.includes('package.json')],
-  ['verificar-entrega-dotnet', (n) => n.some((f) => /\.(sln|slnx|csproj)$/.test(f) || f === 'Directory.Build.props')],
-  ['verificar-entrega-go', (n) => n.includes('go.mod')],
-  ['verificar-entrega-python', (n) => ['pyproject.toml', 'requirements.txt', 'setup.py'].some((f) => n.includes(f))],
-  ['verificar-entrega-rust', (n) => n.includes('Cargo.toml')],
+// Marcadores de linguagem na raiz do repo -> modulo do gate e skill de boas
+// praticas da linguagem. O gate roteia sozinho pelo diff; isto diz o que ler.
+const LINGUAGENS = [
+  { modulo: 'verificar-entrega-node', skill: 'typescript', tem: (n) => n.includes('package.json') },
+  { modulo: 'verificar-entrega-dotnet', skill: 'csharp', tem: (n) => n.some((f) => /\.(sln|slnx|csproj)$/.test(f) || f === 'Directory.Build.props') },
+  { modulo: 'verificar-entrega-go', skill: 'go', tem: (n) => n.includes('go.mod') },
+  { modulo: 'verificar-entrega-python', skill: null, tem: (n) => ['pyproject.toml', 'requirements.txt', 'setup.py'].some((f) => n.includes(f)) },
+  { modulo: 'verificar-entrega-rust', skill: 'rust', tem: (n) => n.includes('Cargo.toml') },
 ]
 
-function modulosDoRepo(cwd) {
+function linguagensDoRepo(cwd) {
   let nomes
   try { nomes = fs.readdirSync(cwd) } catch { return [] }
   if (!nomes.includes('.git')) return [] // pasta com varios repos: nao da pra saber qual
-  return MODULOS.filter(([, tem]) => tem(nomes)).map(([skill]) => skill)
+  return LINGUAGENS.filter((l) => l.tem(nomes))
 }
 
 let bruto = ''
@@ -96,10 +96,21 @@ process.stdin.on('end', () => {
     }
   }
 
+  const cwd = evento?.cwd || process.cwd()
+  const linguagens = linguagensDoRepo(cwd)
   if (vistas.has('verificar-entrega')) {
-    const cwd = evento?.cwd || process.cwd()
-    for (const modulo of modulosDoRepo(cwd)) {
+    for (const { modulo } of linguagens) {
       vistas.set(modulo, `modulo da linguagem de ${path.basename(cwd)}; o gate roda pelo roteador verificar-entrega`)
+    }
+  }
+  // Codigo numa linguagem: a skill dela vem junto. Em C#, functional-programming
+  // tambem, porque o maior gap medido foi erro de negocio como exceção.
+  if (vistas.has('code-quality')) {
+    for (const { skill, modulo } of linguagens) {
+      if (skill) vistas.set(skill, `boas praticas da linguagem de ${path.basename(cwd)}`)
+      if (modulo === 'verificar-entrega-dotnet') {
+        vistas.set('functional-programming', 'nucleo puro e casca, ErrorOr para erro de negocio (references/csharp.md)')
+      }
     }
   }
 
