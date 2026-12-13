@@ -101,6 +101,13 @@
             "if": "Bash(gh pr create*)",
             "timeout": 180,
             "statusMessage": "Rodando gate verificar-entrega..."
+          },
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/pre-pr-gate.js",
+            "if": "Bash(az repos pr create*)",
+            "timeout": 180,
+            "statusMessage": "Rodando gate verificar-entrega..."
           }
         ]
       },

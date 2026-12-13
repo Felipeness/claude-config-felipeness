@@ -1,6 +1,6 @@
 ---
 name: verificar-entrega
-description: Gate antes de abrir PR, em duas camadas. Verificação (paridade de runtime, teste desligado, drift de config, tamanho, sobras, segredo) e desenho (CQS, Big-O, estado mutável, tipos, nomeação, e padrões que já causaram incidente: token devolvido por endpoint, postMessage sem origin, echo PHP em literal JS, flag órfã, arquivos irmãos duplicados). Use sempre antes de abrir PR, antes de escrever "verificado/testado/validado" em qualquer descrição, ao decidir como fatiar um trabalho grande, e na higiene semanal de PRs abertas.
+description: Gate antes de abrir PR, em duas camadas, roteado por linguagem. Verificação (runtime de destino, teste desligado, config órfã ou com drift, tamanho, sobras, segredo) e desenho (CQS, Big-O, estado mutável, tipos, nomeação, e padrões que já causaram incidente). O roteador roda os blocos comuns e chama o módulo de cada linguagem do diff: verificar-entrega-node (JS/TS/PHP), verificar-entrega-dotnet (C#), verificar-entrega-go, verificar-entrega-python, verificar-entrega-rust. Use sempre antes de abrir PR, antes de escrever "verificado/testado/validado" em qualquer descrição, ao decidir como fatiar um trabalho grande, e na higiene semanal de PRs abertas.
 ---
 
 # Verificar entrega
@@ -32,24 +32,63 @@ bash ~/.claude/skills/verificar-entrega/scripts/check.sh          # diff vs orig
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh develop  # outra base
 ```
 
-O script é o gate. Ele reporta seis blocos:
+O script é o gate, e é um roteador. Ele olha as extensões do diff, descobre quais
+linguagens estão presentes e chama o módulo de cada uma. Um diff que mexe em C# e em
+TypeScript roda os dois módulos, cada um sobre os arquivos dele.
 
-| Bloco | O que pega | Por que existe |
+| Linguagem | Skill do módulo | Extensões |
 |---|---|---|
-| RUNTIME | sintaxe/API acima da versão de Node do destino | `??` em Node 12 é `SyntaxError` no boot do módulo, não warning |
-| TESTE | `.skip`, `.only`, assert comentado, `setTimeout` como espera, teste sem `expect` | teste com assert desligado é pior que teste nenhum: passa no CI e cria confiança falsa |
-| CONFIG | chave presente num `values/*.yaml` ou `.env*` e ausente em outro | a config some justamente no ambiente onde a validação ia acontecer |
-| TAMANHO | diff acima de 400 linhas ou 20 arquivos | PR grande não é revisada, envelhece, conflita e morre |
-| SOBRAS | `debug: true`, `console.log`, `TODO`, plano de execução commitado | `debug: true` em datasource de produção custa event loop a 200k req/h |
-| SEGREDO | credencial aparente no diff | óbvio |
-| DESENHO | CQS, Big-O, estado mutável, tipos, nomeação, e sete padrões que já viraram incidente aqui | verificação não pega desenho ruim; ver Fase 1.1 |
+| Node (JS/TS) e PHP do front legado | `verificar-entrega-node` | `.js .jsx .ts .tsx .mjs .cjs .php .phtml` |
+| .NET (C#) | `verificar-entrega-dotnet` | `.cs` |
+| Go | `verificar-entrega-go` | `.go` |
+| Python | `verificar-entrega-python` | `.py .pyi` |
+| Rust | `verificar-entrega-rust` | `.rs` |
+
+Antes deste roteador, o gate só conhecia Node: num diff de C# ele dizia "sem código, sem
+teste esperado" e "nenhum arquivo de código no diff", e passava limpo sem ter olhado nada.
+Gate cego que diz "ok" é pior que gate nenhum.
+
+Os blocos são sempre os mesmos sete. Os comuns rodam no roteador; os outros vêm do módulo:
+
+| Bloco | Onde roda | O que pega |
+|---|---|---|
+| RUNTIME | módulo | sintaxe/API acima da versão do destino, imagem do Dockerfile diferente do alvo, runtime local diferente do de produção |
+| TESTE | módulo | teste desligado, assert comentado, espera fixa, arquivo de teste sem asserção, estado global sem limpeza |
+| CONFIG | roteador + módulo | drift entre `values/*.yaml`, flag nascendo ligada em produção; no .NET, chave de `appsettings` que nenhum código lê |
+| TAMANHO | roteador | diff acima de 400 linhas ou 20 arquivos, branch com mais de 50 commits |
+| SOBRAS | roteador + módulo | `debug: true`, `TODO`, plano commitado; log de depuração e stack perdido de cada linguagem |
+| SEGREDO | roteador | credencial aparente em arquivo de produção |
+| DESENHO | módulo | `desenho.py` compartilhado (forma, duplicação) mais as regras da linguagem; ver Fase 1.1 |
 
 Saída `FALHOU` bloqueia a PR. Saída `ATENÇÃO` exige uma frase na descrição explicando por
-que está ok.
+que está ok. O que cada módulo checa, e por quê, está na skill dele.
+
+### Contrato de um módulo
+
+Cada módulo é `~/.claude/skills/verificar-entrega-<linguagem>/scripts/modulo.sh`, carregado
+pelo roteador. Funções com o prefixo da linguagem:
+
+| Função | Obrigatória | Papel |
+|---|---|---|
+| `<l>_extensoes`, `<l>_teste` | sim | regex das extensões e do que é arquivo de teste |
+| `<l>_runtime`, `<l>_testes`, `<l>_sobras`, `<l>_desenho` | sim | blocos 1, 2, 5 e 7 |
+| `<l>_config` | não | bloco 3, quando a linguagem tem config própria |
+
+O roteador dá aos módulos `fail`, `warn`, `ok`, `mostra`, `no_diff` (só linha adicionada),
+`no_arquivo` (arquivo inteiro), `abre`/`fecha` (escopo de uma fase) e `roda_py` (roda um
+script de desenho e repassa FALHOU/ATENÇÃO). Linguagem nova é uma skill nova com esse
+arquivo, e o roteador a acha sozinho.
 
 ## Fase 1.1 — O bloco DESENHO
 
-Roda via `scripts/desenho.py`, chamado pelo `check.sh`. Só olha o diff, não o legado.
+O motor compartilhado é `scripts/desenho.py` com `scripts/lang.py`, chamado pelo módulo de
+cada linguagem. Só olha o diff, não o legado.
+
+Em JS, TS e Python ele roda todos os eixos abaixo. Em C#, Go e Rust roda só forma (tamanho,
+aninhamento, parâmetros) e duplicação entre arquivos: os outros eixos foram escritos para
+JS/TS/Python (CQS em minúscula, `push`, `window`, `export`) e dariam falso positivo. As regras
+dessas linguagens moram no `desenho_<linguagem>.py` da skill de cada uma, sobre a base
+comum `scripts/regras.py` (leitura, máscara, linhas do diff e saída no formato do gate).
 
 ### Como ele lê o código: linguagem primeiro, parser depois
 
@@ -62,6 +101,7 @@ Roda via `scripts/desenho.py`, chamado pelo `check.sh`. Só olha o diff, não o 
 | Linguagem | Motor | Disponibilidade |
 |---|---|---|
 | Python | `ast` da stdlib | sempre |
+| C#, Go, Rust | tokenizador com máscara de literais (verbatim e raw string do C#, string crua do Go, raw string e lifetime do Rust) | sempre |
 | TypeScript, JavaScript | compilador do TypeScript **do projeto analisado** | quando há `node_modules/typescript` subindo a partir do arquivo |
 | resto, e TS sem a lib | tokenizador com máscara de literais | sempre |
 
@@ -90,6 +130,12 @@ aninhamento. Medindo um `auth/policies.py` real:
 
 O 34 era artefato. O número real de funções com aninhamento de controle de fluxo ≥ 3 é 7.
 Qualquer relatório que tenha usado o primeiro número está errado nesse ponto.
+
+Em C#, Go e Rust o aninhamento sai da profundidade de bloco no fonte mascarado, e só conta
+chave de bloco de controle ou lambda (`if`, `for`, `try`, `=> {`, `go func`...). Chave de
+inicializador de objeto não conta: no `OnboardingHandler.cs` do bff_onboarding, contar toda
+`{` dava aninhamento 3 a um método com um único `if`, por causa do
+`new StatusCodeException(...) { Errors = ... new Error { ... } }` dentro dele.
 
 **Forma.** Função acima de 20 linhas, aninhamento ≥ 3, mais de 3 parâmetros.
 
@@ -158,20 +204,6 @@ acusava uma flag de `window` que estava no arquivo legado desde sempre.
 
 **Um gate que grita errado é um gate que ninguém lê.** Se aparecer falso positivo, aperte a
 regra no `desenho.py` e rode a bateria antes de commitar. Ela vive no fim deste arquivo.
-
-### Se o RUNTIME não tiver como ser detectado
-
-O script procura, nessa ordem: `engines.node` no `package.json`, `.nvmrc`, `FROM node:` no
-Dockerfile, tag de imagem em `.deploy/values/*.yaml`. Se não achar nenhum, ele avisa e
-**você tem que descobrir e anotar**. Rodar `node --check` com a versão local não prova nada
-se produção roda outra.
-
-O jeito definitivo, quando existir Docker:
-
-```bash
-docker run --rm -v "$PWD":/app -w /app node:12.22 \
-  sh -c 'for f in $(git diff --name-only origin/master...HEAD | grep "\.js$"); do node --check "$f" || echo "QUEBRA: $f"; done'
-```
 
 ---
 
@@ -295,6 +327,12 @@ recente, e a que fica referencia as outras.
 ---
 
 ## Bateria de regressão dos detectores
+
+Por linguagem, a bateria roda sozinha: `bash scripts/bateria/rodar.sh` (ou
+`rodar.sh dotnet go` para algumas). Cada fixture monta um repo com base limpa e um diff com
+defeitos conhecidos, e a bateria confere que cada defeito aparece e que os casos negativos
+(comentário, string, `unwrap` dentro de teste, sintaxe permitida pelo alvo) não aparecem.
+Regra nova numa linguagem entra com o defeito no fixture e a frase esperada no `rodar.sh`.
 
 Antes de mexer no `desenho.py`, garanta que estes sete continuam com o resultado esperado.
 Os casos de irmãos (7, 7b e 7c) rodam

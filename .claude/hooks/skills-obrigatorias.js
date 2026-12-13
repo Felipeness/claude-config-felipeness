@@ -56,6 +56,26 @@ const REGRAS = [
   },
 ]
 
+const fs = require('fs')
+const path = require('path')
+
+// Marcadores de linguagem na raiz do repo -> modulo do gate verificar-entrega.
+// O gate roteia sozinho pelo diff; isto so diz qual SKILL.md de linguagem ler.
+const MODULOS = [
+  ['verificar-entrega-node', (n) => n.includes('package.json')],
+  ['verificar-entrega-dotnet', (n) => n.some((f) => /\.(sln|slnx|csproj)$/.test(f) || f === 'Directory.Build.props')],
+  ['verificar-entrega-go', (n) => n.includes('go.mod')],
+  ['verificar-entrega-python', (n) => ['pyproject.toml', 'requirements.txt', 'setup.py'].some((f) => n.includes(f))],
+  ['verificar-entrega-rust', (n) => n.includes('Cargo.toml')],
+]
+
+function modulosDoRepo(cwd) {
+  let nomes
+  try { nomes = fs.readdirSync(cwd) } catch { return [] }
+  if (!nomes.includes('.git')) return [] // pasta com varios repos: nao da pra saber qual
+  return MODULOS.filter(([, tem]) => tem(nomes)).map(([skill]) => skill)
+}
+
 let bruto = ''
 process.stdin.on('data', (c) => (bruto += c))
 process.stdin.on('end', () => {
@@ -73,6 +93,13 @@ process.stdin.on('end', () => {
   for (const r of casadas) {
     for (const [nome, porque] of r.skills) {
       if (!vistas.has(nome)) vistas.set(nome, porque)
+    }
+  }
+
+  if (vistas.has('verificar-entrega')) {
+    const cwd = evento?.cwd || process.cwd()
+    for (const modulo of modulosDoRepo(cwd)) {
+      vistas.set(modulo, `modulo da linguagem de ${path.basename(cwd)}; o gate roda pelo roteador verificar-entrega`)
     }
   }
 

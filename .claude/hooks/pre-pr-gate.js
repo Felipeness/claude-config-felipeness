@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * PreToolUse / Bash — roda o gate verificar-entrega antes de `gh pr create`.
+ * PreToolUse / Bash — roda o gate verificar-entrega antes de criar PR, no GitHub
+ * (`gh pr create`) e no Azure DevOps (`az repos pr create`). O gate e um roteador:
+ * ele descobre as linguagens do diff e chama o modulo de cada uma
+ * (verificar-entrega-node, -dotnet, -go, -python, -rust).
  *
  * FALHOU  -> nega a criacao da PR e devolve o motivo pro modelo.
  * ATENCAO -> deixa passar, mas injeta os avisos pra entrarem na descricao.
@@ -23,6 +26,10 @@ function saida(obj) {
   process.exit(0)
 }
 
+// Criacao de PR nas duas ferramentas que a gente usa. So o Azure faltava: as PRs
+// do Familhao saem por `az repos pr create` e passavam sem gate nenhum.
+const CRIACAO_DE_PR = /\b(gh\s+pr\s+create|az\s+repos\s+pr\s+create)\b/
+
 let bruto = ''
 process.stdin.on('data', (c) => (bruto += c))
 /**
@@ -34,7 +41,7 @@ process.stdin.on('data', (c) => (bruto += c))
  * commits" numa branch de 1 commit).
  */
 function cwdDoComando(cmd) {
-  const criacao = cmd.search(/\bgh\s+pr\s+create\b/)
+  const criacao = cmd.search(CRIACAO_DE_PR)
   const antes = criacao < 0 ? cmd : cmd.slice(0, criacao)
   // separador antes do `cd`: inicio, operador de shell, ou qualquer espaco
   // (inclui quebra de linha, que e o caso de heredoc seguido de cd)
@@ -64,14 +71,17 @@ function cwdDoComando(cmd) {
  * remota, e a ref local pode estar atrasada (era o caso: develop local 38
  * commits atras, o gate lia 19 arquivos alheios).
  *
- * Procura so na parte anterior ao `--body` pra nao casar com um `--base` que
- * apareca dentro do texto da descricao.
+ * Procura so na parte anterior ao corpo (`--body` no gh, `--description` no az)
+ * pra nao casar com uma base que apareca dentro do texto da descricao. No az a
+ * base e `--target-branch`/`-t`, e pode vir como `refs/heads/main`. No gh, `-t`
+ * e o titulo, entao `-t` so vale como base no comando do az.
  */
 function baseDoComando(cmd) {
-  const antesDoCorpo = cmd.split('--body')[0]
-  const padrao = /(?:^|\s)(?:--base|-B)[\s=]+(?:"([^"]+)"|'([^']+)'|([^\s&|;]+))/
+  const antesDoCorpo = cmd.split(/--body|--description/)[0]
+  const flags = /\baz\s+repos\s+pr\s+create\b/.test(cmd) ? '--target-branch|-t' : '--base|-B'
+  const padrao = new RegExp('(?:^|\\s)(?:' + flags + ')[\\s=]+(?:"([^"]+)"|\'([^\']+)\'|([^\\s&|;]+))')
   const m = padrao.exec(antesDoCorpo)
-  const base = m && (m[1] || m[2] || m[3])
+  const base = (m && (m[1] || m[2] || m[3]) || '').replace(/^refs\/heads\//, '')
   if (!base) return null
   return base.startsWith('origin/') ? base : 'origin/' + base
 }
@@ -91,8 +101,8 @@ process.stdin.on('end', () => {
   const evento = ler(bruto)
   const cmd = evento?.tool_input?.command || ''
 
-  // So intercepta criacao de PR. `gh pr view`, `gh pr list` etc passam direto.
-  if (!/\bgh\s+pr\s+create\b/.test(cmd)) saida({})
+  // So intercepta criacao de PR. `gh pr view`, `az repos pr list` etc passam direto.
+  if (!CRIACAO_DE_PR.test(cmd)) saida({})
   if (!fs.existsSync(CHECK)) saida({})
 
   // --no-gate como escotilha de emergencia, deliberadamente feia de digitar.
@@ -134,9 +144,10 @@ process.stdin.on('end', () => {
           'O gate verificar-entrega falhou. Corrija antes de abrir a PR, e nao escreva ' +
           '"verificado/testado/validado" na descricao enquanto nao passar.\n\n' +
           falhas.join('\n') +
-          '\n\nSe algum item for falso positivo, aperte a regra em ' +
-          '~/.claude/skills/verificar-entrega/scripts/desenho.py e rode a bateria de ' +
-          'regressao da SKILL.md antes de seguir. Emergencia real: --no-gate.',
+          '\n\nSe algum item for falso positivo, aperte a regra no modulo da linguagem ' +
+          '(~/.claude/skills/verificar-entrega-<linguagem>/scripts) ou no desenho.py ' +
+          'compartilhado, e rode ~/.claude/skills/verificar-entrega/scripts/bateria/rodar.sh ' +
+          'antes de seguir. Emergencia real: --no-gate.',
       },
     })
   }
