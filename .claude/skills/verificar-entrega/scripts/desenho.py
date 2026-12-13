@@ -501,6 +501,11 @@ def main():
         adds = {L[i] for i in codigo if L[i] in adds}
 
         eixo_forma(path, ML, funcs)
+        # C#, Go e Rust: os eixos abaixo foram escritos para JS/TS/Python (CQS em
+        # minuscula, push, window, export). As regras dessas linguagens moram no
+        # desenho_<linguagem>.py da skill de cada uma.
+        if ling in lang.LINGUAGENS_DE_CHAVE:
+            continue
         eixo_cqs(path, L, ML, funcs, adds)
         eixo_mutacao_param(path, ML, funcs)
         eixo_idempotencia(path, ML)

@@ -29,7 +29,12 @@ EXTENSOES = {
     ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
     ".php": "php", ".phtml": "php",
     ".go": "go", ".rs": "rust", ".rb": "ruby", ".java": "java",
+    ".cs": "csharp",
 }
+
+# Linguagens de chave em que o aninhamento sai da profundidade de `{`, nao da
+# indentacao: C# indenta com 4, Go com tab, e cadeia fluente inflava a conta.
+LINGUAGENS_DE_CHAVE = ("csharp", "go", "rust")
 
 SHEBANGS = [
     (re.compile(r"^#!.*\bpython[0-9.]*\b"), "python"),
@@ -118,6 +123,47 @@ def mascarar_literais(src, ling):
                 fecha = re.search(r"^\s*" + re.escape(rotulo) + r"\b", src[i + m.end():], re.M)
                 fim = i + m.end() + (fecha.end() if fecha else n)
                 apaga(i, fim); i = min(fim, n); continue
+
+        # string bruta do C# ("""..."""): fecha na mesma quantidade de aspas
+        if ling == "csharp" and src.startswith('"""', i):
+            k = i
+            while k < n and src[k] == '"':
+                k += 1
+            aspas = src[i:k]
+            fim = src.find(aspas, k)
+            fim = n if fim == -1 else fim + len(aspas)
+            apaga(i, fim); i = fim; continue
+
+        # string verbatim do C# (@"..." e $@"..."): barra nao escapa, aspas dobram
+        if ling == "csharp" and c == '"' and i > 0 and src[i - 1] == "@":
+            j = i + 1
+            while j < n:
+                if src.startswith('""', j):
+                    j += 2; continue
+                if src[j] == '"':
+                    j += 1; break
+                j += 1
+            apaga(i + 1, j - 1); i = j; continue
+
+        # string crua do Go (`...`), pode ter quebra de linha
+        if ling == "go" and c == "`":
+            fim = src.find("`", i + 1)
+            fim = n if fim == -1 else fim + 1
+            apaga(i + 1, fim - 1); i = fim; continue
+
+        # string crua do Rust (r"..." e r#"..."#)
+        if ling == "rust" and c == "r" and re.match(r'r(#*)"', src[i:i + 8]) \
+           and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_")):
+            cerquilhas = re.match(r'r(#*)"', src[i:]).group(1)
+            fecha = '"' + cerquilhas
+            ini = i + 2 + len(cerquilhas)
+            fim = src.find(fecha, ini)
+            fim = n if fim == -1 else fim + len(fecha)
+            apaga(ini, fim - len(fecha)); i = fim; continue
+
+        # Rust: `'a` e lifetime, nao abre literal. So e char com fecho curto.
+        if ling == "rust" and c == "'" and not re.match(r"'(\\.[^']{0,6}|[^\\'])'", src[i:i + 10]):
+            i += 1; continue
 
         # template literal com ${} aninhado
         if linha_js and c == "`":
@@ -237,10 +283,73 @@ def funcoes_ts_ast(path):
 
 
 # ---------------------------------------------------------------- fallback
+MODIFICADORES_CS = (r"(?:public|private|protected|internal|static|async|virtual|override|"
+                    r"sealed|abstract|partial|extern|unsafe|required)")
+
+CABECALHOS = {
+    # metodo e construtor: ao menos um modificador, tipo opcional, nome e `(`.
+    # Sem `=` antes do parentese, senao pega `static readonly X = new Y(`.
+    "csharp": re.compile(
+        r"^(\s*)(?:\[[^\]]*\]\s*)*(?:" + MODIFICADORES_CS + r"\s+)+"
+        r"(?:[\w<>\[\],.?()\s]+?\s+)?(\w+)\s*(?:<[^>()=]*>)?\s*\(([^)=]*)"),
+    "go": re.compile(r"^(\s*)func\s*(?:\([^)]*\)\s*)?(\w+)\s*(?:\[[^\]]*\])?\s*\(([^)]*)"),
+    "rust": re.compile(
+        r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?"
+        r"(?:extern\s+\"[^\"]*\"\s+)?fn\s+(\w+)\s*(?:<[^>]*>)?\s*\(([^)]*)"),
+}
+
+PALAVRAS_DE_CONTROLE = {"if", "for", "foreach", "while", "switch", "catch", "using", "lock",
+                        "return", "new", "nameof", "typeof", "sizeof", "when", "fixed"}
+
+
+def _sem_corpo(L, i):
+    """Metodo abstrato, de interface ou com corpo de expressao (`=> x;`): o `;`
+    vem antes de qualquer `{`, entao nao ha bloco para medir."""
+    for j in range(i, min(i + 12, len(L))):
+        chave, ponto = L[j].find("{"), L[j].find(";")
+        if chave != -1 and (ponto == -1 or chave < ponto):
+            return False
+        if ponto != -1:
+            return True
+    return True
+
+
+ABRE_BLOCO = re.compile(
+    r"^(?:\}\s*)?(?:if|else|for|foreach|while|switch|match|loop|try|catch|finally|do|"
+    r"using|lock|select|go\s+func|defer\s+func|unsafe|async|case|default)\b|=>\s*$|\|\s*$|func\s*\(.*\)[^{]*$")
+
+
+def _aninhamento_por_chaves(corpo):
+    """Profundidade maxima de bloco de controle (if, for, try, lambda...) dentro
+    da funcao, descontado o bloco dela. Chave de inicializador de objeto, de
+    struct literal ou de colecao nao conta: `new Erro { Code = x }` nao e um
+    nivel de decisao a mais para quem le."""
+    pilha, maximo, trecho = [], 0, ""
+    for ch in "\n".join(corpo):
+        if ch == "{":
+            controle = not pilha or bool(ABRE_BLOCO.search(" ".join(trecho.split())))
+            pilha.append(controle)
+            maximo = max(maximo, sum(pilha))
+            trecho = ""
+        elif ch == "}":
+            if pilha:
+                pilha.pop()
+            trecho = "} "
+        elif ch == ";":
+            trecho = ""
+        else:
+            trecho += ch
+    return max(0, maximo - 1)
+
+
 def funcoes_por_chaves(src_mascarado, ling):
     """Ultimo recurso, so sobre fonte ja mascarado. Menos preciso que AST:
-    nao enxerga arrow function anonima nem metodo de classe sem palavra-chave."""
+    nao enxerga arrow function anonima nem metodo de classe sem palavra-chave.
+    Em C#, Go e Rust a assinatura e lida so na primeira linha: parametro que
+    quebra linha fica fora da contagem."""
     L = src_mascarado.split("\n")
+    if ling in CABECALHOS:
+        return _funcoes_linguagem_de_chave(L, ling), "chaves-mascaradas"
     pat = re.compile(
         r"^(\s*)(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*\(([^)]*)"
         r"|^(\s*)(?:export\s+)?(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?\(([^)]*)"
@@ -273,6 +382,32 @@ def funcoes_por_chaves(src_mascarado, ling):
         out.append({"nome": nome, "ini": i, "fim": fim, "params": len(nomes),
                     "nomes_params": nomes, "nest": nest})
     return out, "chaves-mascaradas"
+
+
+def _funcoes_linguagem_de_chave(L, ling):
+    pat = CABECALHOS[ling]
+    out = []
+    for i, l in enumerate(L):
+        m = pat.match(l)
+        if not m or m.group(2) in PALAVRAS_DE_CONTROLE or _sem_corpo(L, i):
+            continue
+        saldo, fim, viu = 0, len(L), False
+        for j in range(i, len(L)):
+            saldo += L[j].count("{") - L[j].count("}")
+            if "{" in L[j]:
+                viu = True
+            if viu and saldo <= 0:
+                fim = j + 1
+                break
+        nomes = []
+        for pedaco in (m.group(3) or "").split(","):
+            pedaco = re.sub(r"=.*", "", pedaco).strip()
+            if not pedaco or pedaco in ("self", "&self", "&mut self", "mut self"):
+                continue
+            nomes.append(pedaco.split()[-1].lstrip("*&").rstrip(":"))
+        out.append({"nome": m.group(2), "ini": i, "fim": fim, "params": len(nomes),
+                    "nomes_params": nomes, "nest": _aninhamento_por_chaves(L[i:fim])})
+    return out
 
 
 # ---------------------------------------------------------------- dispatcher

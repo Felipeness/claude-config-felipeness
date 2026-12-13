@@ -93,7 +93,12 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 │   ├── software-engineering/ # Principios core
 │   ├── typescript/           # Standards TypeScript/JS
 │   ├── ultrathink-review/    # Deep review SOLID/DRY/KISS
-│   ├── verificar-entrega/    # Gate antes de abrir PR: verificacao + desenho
+│   ├── verificar-entrega/    # Gate antes de abrir PR: roteador + blocos comuns + bateria
+│   ├── verificar-entrega-dotnet/ # Modulo C#: TFM x Dockerfile, appsettings orfao, sync-over-async
+│   ├── verificar-entrega-go/     # Modulo Go: go.mod x imagem, erro descartado, goroutine solta
+│   ├── verificar-entrega-node/   # Modulo JS/TS/PHP: versao de Node, teste desligado, desenho completo
+│   ├── verificar-entrega-python/ # Modulo Python: requires-python, skip, breakpoint, desenho por AST
+│   ├── verificar-entrega-rust/   # Modulo Rust: MSRV, unwrap em producao, bloqueio em async
 │   └── writing/              # Documentacao e commits
 ├── hooks/                      # Git/CLI hooks (Node-based for Windows-safe spawn)
 │   ├── bash-pre-checks.js       # Dangerous cmds + conventional commits + branch naming + AWS profile
@@ -104,7 +109,7 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 │   ├── pipeline-gate.js         # PostToolUse reminder after spec/plan writes
 │   ├── pipeline-precheck.js     # Blocks execution skills without audit + phase-gate
 │   ├── post-compact-context.sh  # Re-inject context after /compact
-│   ├── pre-pr-gate.js           # Bloqueia `gh pr create` se o gate verificar-entrega falhar
+│   ├── pre-pr-gate.js           # Bloqueia `gh pr create` e `az repos pr create` se o gate falhar
 │   ├── ralph-stop-hook.js       # Ralph Loop iteration control
 │   ├── skills-obrigatorias.js   # Injeta as skills exigidas conforme a intencao do prompt
 │   ├── task-completed-verify.js # Blocks task completion with untracked files / tsc errors
@@ -172,7 +177,7 @@ Skills sao regras carregadas sob demanda para economizar tokens. O Claude Code c
 | `refactoring` | Refatoracao segura e incremental | Aplicando melhorias pos-review |
 | `debugging` | Investigacao estruturada de bugs | Bugs, erros runtime, comportamento inesperado |
 | `mirror-pr` | PR espelho master → develop | Repos com dual-branch (projeto-x) |
-| `verificar-entrega` | Gate em duas camadas: verificacao (runtime, teste desligado, drift, tamanho, sobras, segredo) e desenho (CQS, Big-O, imutabilidade, idempotencia, tipos, nomeacao) | Antes de toda PR e antes de escrever "verificado" |
+| `verificar-entrega` | Gate em duas camadas, roteado por linguagem: verificacao (runtime, teste desligado, config orfa ou com drift, tamanho, sobras, segredo) e desenho (CQS, Big-O, imutabilidade, idempotencia, tipos, nomeacao). Chama o modulo de cada linguagem do diff: `-node`, `-dotnet`, `-go`, `-python`, `-rust` | Antes de toda PR e antes de escrever "verificado" |
 
 ### Ralph Loops (Agentes Autonomos)
 
