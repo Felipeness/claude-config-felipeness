@@ -88,7 +88,7 @@ def eixo_forma(path, mascarado_L, funcs):
         if f["nest"] >= 3:
             atencao(f"aninhamento {f['nest']} (limite 2, extraia funcao)",
                     f"{path}:{f['ini']+1} {f['nome']}")
-        if f["params"] > 3:
+        if f["params"] > 3 and not f.get("construtor"):
             atencao(f"{f['params']} parametros (limite 3, use objeto)",
                     f"{path}:{f['ini']+1} {f['nome']}")
 

@@ -384,8 +384,26 @@ def funcoes_por_chaves(src_mascarado, ling):
     return out, "chaves-mascaradas"
 
 
+def _assinatura(L, i, abre):
+    """Texto entre os parenteses da assinatura, mesmo quando ela quebra linha
+    (construtor com cinco dependencias injetadas, uma por linha)."""
+    texto, saldo = [], 0
+    for j in range(i, min(i + 40, len(L))):
+        trecho = L[j][abre:] if j == i else L[j]
+        for k, ch in enumerate(trecho):
+            saldo += (ch == "(") - (ch == ")")
+            if saldo == 0 and ch == ")":
+                texto.append(trecho[:k])
+                return " ".join(texto)[1:]
+        texto.append(trecho)
+    return " ".join(texto)[1:]
+
+
 def _funcoes_linguagem_de_chave(L, ling):
     pat = CABECALHOS[ling]
+    # Construtor de C# tem o nome do tipo. Com injecao de dependencia ele recebe
+    # tudo que a classe usa, e 5 parametros ali e o normal, nao um cheiro.
+    tipos = set(re.findall(r"\b(?:class|record|struct)\s+(\w+)", "\n".join(L))) if ling == "csharp" else set()
     out = []
     for i, l in enumerate(L):
         m = pat.match(l)
@@ -400,13 +418,14 @@ def _funcoes_linguagem_de_chave(L, ling):
                 fim = j + 1
                 break
         nomes = []
-        for pedaco in (m.group(3) or "").split(","):
+        for pedaco in _assinatura(L, i, l.index("(", m.start(3) - 1)).split(","):
             pedaco = re.sub(r"=.*", "", pedaco).strip()
             if not pedaco or pedaco in ("self", "&self", "&mut self", "mut self"):
                 continue
             nomes.append(pedaco.split()[-1].lstrip("*&").rstrip(":"))
         out.append({"nome": m.group(2), "ini": i, "fim": fim, "params": len(nomes),
-                    "nomes_params": nomes, "nest": _aninhamento_por_chaves(L[i:fim])})
+                    "nomes_params": nomes, "nest": _aninhamento_por_chaves(L[i:fim]),
+                    "construtor": m.group(2) in tipos})
     return out
 
 

@@ -68,6 +68,12 @@ public class UserService
     }
 }
 EOF
+# outra classe com uma propriedade de mesmo nome, lida em outro arquivo: nao
+# pode manter viva a chave morta Limits:Dead
+cat > src/Other.cs <<'EOF'
+public class OtherSettings { public int Dead { get; set; } }
+public class OtherReader { public int Read(OtherSettings o) => o.Dead; }
+EOF
 cat > test/UserServiceTests.cs <<'EOF'
 public class UserServiceTests
 {

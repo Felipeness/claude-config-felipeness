@@ -5,7 +5,7 @@ description: Módulo Rust do gate verificar-entrega. Checa rust-version (MSRV), 
 
 # Verificar entrega: Rust
 
-Módulo carregado pelo roteador `verificar-entrega`. Rodar o gate é sempre pelo roteador:
+Módulo carregado pelo roteador `verificar-entrega`. Boas práticas da linguagem, com o porquê de cada regra, estão na skill `rust`. Rodar o gate é sempre pelo roteador:
 
 ```bash
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh [base]
