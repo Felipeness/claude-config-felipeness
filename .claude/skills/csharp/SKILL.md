@@ -15,9 +15,9 @@ Targets .NET 8 LTS as the floor; notes where .NET 9/10 add something relevant. W
 | `strict: true` + no `any` | `<Nullable>enable</Nullable>` + `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` in the `.csproj` | Nullable reference types (NRT) are opt-in per-project since C# 8; without warnings-as-errors they're just hints you can ignore |
 | `any` | `dynamic` / `object` | Both bypass the type system; `dynamic` additionally resolves members at runtime (reflection cost, no compile-time check at all) |
 | `as` cast | pattern matching (`is`, `switch` expression) | `as` in C# returns `null` on failure instead of throwing -- different failure mode than TS, still a smell |
-| discriminated unions | `record` hierarchies + `switch` expression, or OneOf/`FluentResults` | C# has no built-in union type; closed hierarchies via `abstract record` + `sealed` subtypes are the common stand-in |
+| discriminated unions | `abstract record` + `sealed` subtypes + `switch` expression | C# has no built-in union type; closed hierarchies via `abstract record` + `sealed` subtypes are the common stand-in |
 | Zod | FluentValidation or DataAnnotations + `IValidatableObject` | Neither "parses" into a new type the way Zod does -- you validate a DTO in place, then map |
-| `Result<T, E>` | hand-rolled `Result<T,E>` record, or `OneOf<T,E>`, or exceptions | No standard library Result type as of .NET 10; exceptions remain idiomatic for unexpected failures |
+| `Result<T, E>` | `ErrorOr<T>` (Familhão standard, already in 10 services) | No BCL Result type as of .NET 10; exceptions stay for the unexpected only |
 | `Promise<T>` | `Task<T>` | Tasks are "hot" (already running) unlike cold Promises-as-executors; no direct TS analogue there |
 | `AbortController` / `AbortSignal` | `CancellationTokenSource` / `CancellationToken` | Token is passed explicitly through every async call, not read off a shared context |
 | `p-limit` | `SemaphoreSlim` or `Parallel.ForEachAsync` with `MaxDegreeOfParallelism` | `Parallel.ForEachAsync` (.NET 6+) defaults to `Environment.ProcessorCount`, not unbounded -- see [MS docs](https://learn.microsoft.com/dotnet/api/system.threading.tasks.parallel.foreachasync) |
@@ -98,9 +98,43 @@ public sealed record OrderSummary(OrderId Id, decimal Total, OrderStatus Status)
 }
 ```
 
+## Types Born Valid (Smart Constructors)
+
+- The C# equivalent of a TS branded type: a `readonly record struct` with a private constructor and a static `Parse` that returns `ErrorOr<T>`. After `Parse`, the value is valid everywhere; nobody re-validates.
+- Smell this replaces: the same `X(raw) ?? throw new ...` guard copied in several methods. The copies drift (one forgets a rule) and each throw is a business error disguised as an exception. The gate warns on two or more copies in a file.
+- `Parse` is pure and total: every input maps to a value or a named error. No I/O inside.
+
+```csharp
+// Bad: the same guard copied, each throw is a business error disguised as exception
+var mobile = NationalMobile(cmd.Phone) ?? throw new InvalidOperationException("telefone inválido");
+// ... another method
+var typed = NationalMobile(cmd.TypedPhone) ?? throw new InvalidOperationException("telefone inválido");
+
+// Good: one type, validated once
+public readonly record struct BrazilianMobile
+{
+    public string Digits { get; }
+    private BrazilianMobile(string digits) => Digits = digits;
+
+    public static ErrorOr<BrazilianMobile> Parse(string? raw) =>
+        DigitsOf(raw) is { Length: 11 } d && d[2] == '9'
+            ? new BrazilianMobile(d)
+            : Error.Validation("phone.invalid", "Telefone inválido");
+
+    private static string? DigitsOf(string? raw) =>
+        raw is null ? null : new string(raw.Where(char.IsDigit).ToArray());
+}
+
+// Callers compose instead of re-checking
+ErrorOr<LoginResult> result = BrazilianMobile.Parse(cmd.Phone).ThenAsync(phone => _login.Start(phone, ct));
+```
+
 ## Errors: Exceptions vs Result, ProblemDetails
 
-- Use exceptions for unexpected/system failures (DB unreachable, bug, violated invariant); use a `Result<T, TError>` type for expected business outcomes (validation failed, email taken) -- same split as the TS skill's Result/Either guidance. No built-in `Result<T,E>` exists in BCL; roll a small record or add `OneOf`/`FluentResults`.
+- Use exceptions for unexpected/system failures (DB unreachable, bug, violated invariant); use a result type for expected business outcomes (wrong OTP code, quota exceeded, subscription already cancelled) -- same split as the TS skill's Result/Either guidance.
+- **Familhão standard: `ErrorOr`** ([github.com/error-or/error-or](https://github.com/error-or/error-or)). It is already the result type in 10 services (`accounts_service`, `payments_service`, `notifications_service`...). Don't introduce `OneOf`, `FluentResults` or a hand-rolled `Result` next to it. BFFs don't use it yet: new business flows there start with `ErrorOr`, legacy is not refactored in bulk.
+- Business errors are named, static and typed (`Error.Validation`, `Error.NotFound`, `Error.Conflict`...), declared once per feature (`OtpErrors.Invalid`). The `ErrorType` decides the HTTP status in one mapping at the edge, so an expected error never becomes a 500. This is exactly the OD-252 bug: wrong SMS code with UTM answered 500.
+- Keep the decision pure and the I/O at the edge: a static function returns `ErrorOr<T>` from plain inputs; the handler loads data, calls it, and chains the next step with `Then`/`ThenAsync`.
 - **HARD**: Never write `throw ex;` inside a `catch` -- it resets the stack trace to the catch site. Use bare `throw;` to rethrow, preserving the original stack. [MS Learn: exception handling best practices](https://learn.microsoft.com/dotnet/standard/exceptions/best-practices-for-exceptions)
 - **HARD**: Never leave a `catch` block empty -- same rule as the TS skill. Log or rethrow, no silent swallow.
 - Don't wrap an inner exception's message string into a new exception (`new Exception(ex.Message)`) -- you lose the stack and type. Pass it as `innerException`: `throw new OrderProcessingException("process order 42", ex);`.
@@ -123,19 +157,42 @@ catch (DbException ex)
     throw new OrderPersistenceException($"save order {order.Id}", ex);
 }
 
-// Result type for an expected business outcome -- not an exception
-public readonly record struct Result<T, TError>(bool IsOk, T? Value, TError? Error)
+// Expected business outcome with ErrorOr -- not an exception
+public static class OtpErrors
 {
-    public static Result<T, TError> Ok(T value) => new(true, value, default);
-    public static Result<T, TError> Fail(TError error) => new(false, default, error);
+    public static readonly Error NotFound = Error.NotFound("otp.not_found", "Código não encontrado");
+    public static readonly Error Expired  = Error.Validation("otp.expired", "Código expirado");
+    public static readonly Error Invalid  = Error.Validation("otp.invalid", "Código inválido");
 }
 
-public enum CreateOrderError { EmptyCart, PaymentDeclined }
+// Pure core: decides from plain inputs, testable without mocks.
+public static ErrorOr<Otp> Check(Otp? otp, string typed, DateTimeOffset now) => otp switch
+{
+    null                       => OtpErrors.NotFound,           // implicit Error -> ErrorOr<Otp>
+    { } o when o.Expired(now)  => OtpErrors.Expired,
+    { } o when o.Code != typed => OtpErrors.Invalid,
+    { } o                      => o,                            // implicit Otp -> ErrorOr<Otp>
+};
 
-public Result<Order, CreateOrderError> CreateOrder(Cart cart) =>
-    cart.Items.Count == 0
-        ? Result<Order, CreateOrderError>.Fail(CreateOrderError.EmptyCart)
-        : Result<Order, CreateOrderError>.Ok(new Order(cart));
+// Shell: I/O, then chain.
+public async Task<ErrorOr<LoginResult>> Validate(OtpCommand cmd, CancellationToken ct)
+{
+    Otp? otp = await _repo.Find(cmd.Phone, ct);
+    return await Check(otp, cmd.Code, _clock.GetUtcNow()).ThenAsync(valid => _iam.Login(valid, ct));
+}
+
+// Edge: one mapping from ErrorType to HTTP. ErrorOr has no built-in ProblemDetails helper.
+public static IResult ToHttp(List<Error> errors) => errors[0].Type switch
+{
+    ErrorType.Validation   => Results.ValidationProblem(errors.ToDictionary(e => e.Code, e => new[] { e.Description })),
+    ErrorType.NotFound     => Results.Problem(errors[0].Description, statusCode: 404),
+    ErrorType.Conflict     => Results.Problem(errors[0].Description, statusCode: 409),
+    ErrorType.Unauthorized => Results.Problem(errors[0].Description, statusCode: 401),
+    ErrorType.Forbidden    => Results.Problem(errors[0].Description, statusCode: 403),
+    _                      => Results.Problem(statusCode: 500),
+};
+
+// result.Match(Results.Ok, ToHttp)
 ```
 
 ## Async: All the Way, Cancellation, Starvation Under Spikes
@@ -295,6 +352,31 @@ var first = pending.FirstOrDefault();
 // Pure static function for business logic, no I/O
 public static decimal CalculateDiscount(IReadOnlyList<OrderLine> lines, CustomerTier tier) =>
     lines.Sum(line => line.UnitPrice * line.Quantity) * DiscountRate(tier);
+```
+
+## Rule Tables Instead of `if (...) list.Add(...)` Chains
+
+- A list built by a chain of `if (cond) list.Add(name)` is a strategy map in disguise. Write it as data: a static table of `(Name, Predicate)` filtered with LINQ. A new rule is one line; each rule is testable alone; the function mutates nothing.
+- The gate warns at three or more `if (...) x.Add(...)` on the same list (real case: request signals in `bff_onboarding`).
+
+```csharp
+// Bad: every new rule edits the middle of the function
+var signals = new List<string>();
+if (string.IsNullOrEmpty(h.SecFetchSite)) signals.Add("no_fetch_metadata");
+if (h.UserAgent.Contains("iPhone OS 17_2")) signals.Add("known_bot_ua");
+if (!h.AcceptLanguage.StartsWith("pt")) signals.Add("foreign_language");
+return signals;
+
+// Good: rules are data, the function is a pure query
+private static readonly (string Name, Func<RequestHeaders, bool> Matches)[] Rules =
+[
+    ("no_fetch_metadata", h => string.IsNullOrEmpty(h.SecFetchSite)),
+    ("known_bot_ua",      h => h.UserAgent.Contains("iPhone OS 17_2")),
+    ("foreign_language",  h => !h.AcceptLanguage.StartsWith("pt")),
+];
+
+public static IReadOnlyList<string> SignalsOf(RequestHeaders h) =>
+    Rules.Where(r => r.Matches(h)).Select(r => r.Name).ToList();
 ```
 
 ## Logging: Structured, No String Interpolation

@@ -105,6 +105,7 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 ├── hooks/                      # Git/CLI hooks (Node-based for Windows-safe spawn)
 │   ├── bash-pre-checks.js       # Dangerous cmds + conventional commits + branch naming + AWS profile
 │   ├── cleanup-temp-files.sh    # SessionEnd cleanup
+│   ├── csharp-after-edit.js     # Regras de C# do gate e config orfa no .cs recem-salvo (nunca bloqueia)
 │   ├── enforce-design-first.js  # Blocks code edits without a plan in governed projects
 │   ├── lint-after-edit.js       # Biome/ESLint on the edited file only (3s cap)
 │   ├── mirror-pr-reminder.js    # Reminds to cherry-pick PR to develop on projeto-x repos

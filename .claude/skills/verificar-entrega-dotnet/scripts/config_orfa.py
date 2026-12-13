@@ -18,8 +18,15 @@ ReviewerLogin mantinha viva a chave morta do HonestNotFound.
 Limite: continua sendo busca por texto, sem tipo. Um arquivo que cite a secao
 mae e leia outra propriedade de mesmo nome ainda passa.
 
-Saida: uma linha por chave orfa, `arquivo: Secao:Chave`. Vazio = nada orfao.
+Parameter Store (opcional): com VE_PARAMETER_STORE=<perfil AWS>, lista os NOMES
+das chaves do servico (`describe-parameters`, que nao devolve valor) e aplica a
+mesma regra. Foi la que GlobalPerMinuteSunday continuou valendo em producao
+depois que o codigo saiu. Sem sessao AWS ou passando de 10 s, avisa e segue.
+
+Saida: uma linha por chave orfa, `arquivo: Secao:Chave`. Linha com `!` na frente
+e aviso (Parameter Store indisponivel). Vazio = nada orfao.
 """
+import os
 import json
 import re
 import subprocess
@@ -50,6 +57,42 @@ def caminhos(no, prefixo=()):
         for chave, valor in no.items():
             yield prefixo + (chave,)
             yield from caminhos(valor, prefixo + (chave,))
+
+
+def projetos_de_entrada():
+    """Projeto que roda (Web ou Worker): e o nome dele que aparece no caminho do
+    Parameter Store, /familhao/<Projeto>/..."""
+    nomes = []
+    for csproj in arquivos("*.csproj"):
+        if TESTE.search(csproj):
+            continue
+        texto = open(csproj, encoding="utf-8", errors="replace").read()
+        if re.search(r'Sdk="Microsoft\.NET\.Sdk\.(Web|Worker)"', texto):
+            nomes.append(os.path.splitext(os.path.basename(csproj))[0])
+    return nomes
+
+
+def chaves_do_parameter_store(perfil):
+    """(nome completo, caminho de configuracao) de cada chave do servico.
+    /familhao/DV.Familhao.App.Login.Bff/Familhao/LoginRisk/HonestNotFound/X
+      -> ("LoginRisk", "HonestNotFound", "X"). Indice de array (/0) sai."""
+    achadas = []
+    for projeto in projetos_de_entrada():
+        prefixo = f"/familhao/{projeto}/"
+        r = subprocess.run(
+            ["aws", "ssm", "describe-parameters", "--profile", perfil,
+             "--parameter-filters", f"Key=Name,Option=BeginsWith,Values={prefixo}",
+             "--query", "Parameters[].Name", "--output", "json"],
+            capture_output=True, text=True, timeout=10)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip().split("\n")[-1][:160])
+        for nome in json.loads(r.stdout or "[]"):
+            partes = [p for p in nome[len(prefixo):].split("/") if p and not p.isdigit()]
+            if partes and partes[0] == "Familhao":
+                partes = partes[1:]
+            if partes:
+                achadas.append((nome, tuple(partes)))
+    return achadas
 
 
 def main():
@@ -91,16 +134,47 @@ def main():
         return any(crua.search(l) and not re.search(r"Configure<|\.Bind\(|\.Get<", l)
                    for linhas in producao.values() for l in linhas)
 
-    def secao_consumida(pai, folhas):
-        """Prova de que a secao e lida pelo nosso codigo: alguma chave irma e
-        lida. `VertemLogs` e `VertemAuthentication` tem classe declarada aqui,
-        mas quem le e o pacote da Vertem; sem esta prova, toda a secao vinha
-        como orfa."""
-        # A secao em si tambem prova consumo: `LoginRisk.HonestNotFound.RedisTimeoutMs`
-        # le a secao por uma chave que nem esta no appsettings.
-        return any(lida(pai + (f,)) for f in folhas) or (len(pai) >= 2 and lida(pai))
+    def secao_consumida(pai, filhos):
+        """Prova de que a secao e lida pelo nosso codigo. No topo: alguma chave
+        filha e lida (`VertemLogs` tem classe declarada aqui, mas quem le e o
+        pacote da Vertem). Abaixo do topo: a propria secao e acessada no codigo
+        (`LoginRisk.HonestNotFound.RedisTimeoutMs`, chave que nem esta no
+        appsettings) ou alguma filha e lida."""
+        if len(pai) >= 2 and lida(pai):
+            return True
+        return any(lida(pai + (f,)) for f in filhos[pai])
 
-    orfas = defaultdict(list)            # chave -> [arquivos]
+    def primeiro_nivel_morto(caminho, filhos):
+        """Desce da secao de topo ate a chave e devolve o primeiro nivel que
+        ninguem le, desde que o nivel de cima seja comprovadamente nosso e
+        consumido. Assim uma secao que morreu inteira (`LoginRisk:HonestNotFound`
+        depois da limpeza) sai como uma linha, e nao fica muda por falta de
+        irma viva."""
+        topo = caminho[0]
+        if topo in SECOES_DE_BIBLIOTECA or len(caminho) < 2 or not ligada(topo) or lida_crua(topo):
+            return None
+        for k in range(2, len(caminho) + 1):
+            nivel, pai = caminho[:k], caminho[:k - 1]
+            if not secao_consumida(pai, filhos):
+                return None
+            if not lida(nivel):
+                return nivel
+        return None
+
+    def julgar(fontes):
+        """fontes: [(origem, caminho)]. Devolve {chave orfa: [origens]}."""
+        filhos = defaultdict(set)
+        for _, caminho in fontes:
+            for k in range(1, len(caminho)):
+                filhos[caminho[:k]].add(caminho[k])
+        achado = defaultdict(list)
+        for origem, caminho in fontes:
+            morto = primeiro_nivel_morto(caminho, filhos)
+            if morto and origem not in achado[":".join(morto)]:
+                achado[":".join(morto)].append(origem)
+        return achado
+
+    locais = []
     for path in arquivos("*appsettings*.json"):
         if TESTE.search(path):
             continue
@@ -108,25 +182,26 @@ def main():
             config = ler_json_com_comentario(path)
         except Exception:
             continue
-        filhos = defaultdict(list)
-        todos = list(caminhos(config))
-        for caminho in todos:
-            filhos[caminho[:-1]].append(caminho[-1])
-        vistas = set()
-        for caminho in todos:
-            topo = caminho[0]
-            if topo in SECOES_DE_BIBLIOTECA or len(caminho) < 2 or not ligada(topo) or lida_crua(topo):
-                continue
-            if any(caminho[:k] in vistas for k in range(2, len(caminho))):
-                continue  # a secao acima ja foi apontada inteira
-            pai = caminho[:-1]
-            if not lida(caminho) and secao_consumida(pai, filhos[pai]):
-                vistas.add(caminho)
-                orfas[":".join(caminho)].append(path)
+        locais += [(path, c) for c in caminhos(config)]
+
+    remotas = []
+    perfil = os.environ.get("VE_PARAMETER_STORE")
+    if perfil:
+        try:
+            remotas = [(f"Parameter Store {nome}", c) for nome, c in chaves_do_parameter_store(perfil)]
+        except Exception as erro:
+            print(f"! Parameter Store nao lido ({erro}); a checagem ficou so no repo")
+
+    orfas = julgar(locais + remotas)
 
     for chave, onde in orfas.items():
-        extra = f" (+{len(onde) - 1} appsettings de ambiente)" if len(onde) > 1 else ""
-        print(f"{min(onde, key=len)}: {chave}{extra}")
+        locais = [o for o in onde if not o.startswith("Parameter Store")]
+        remotos = [o for o in onde if o.startswith("Parameter Store")]
+        if locais:
+            extra = f" (+{len(locais) - 1} appsettings de ambiente)" if len(locais) > 1 else ""
+            print(f"{min(locais, key=len)}: {chave}{extra}")
+        for r in remotos:
+            print(f"{r}: {chave}")
 
 
 if __name__ == "__main__":

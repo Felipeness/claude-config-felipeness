@@ -48,10 +48,12 @@ for l in ${LINGS[*]}; do
     espera dotnet "$s" "teste desligado ([Ignore]" "arquivo de teste sem nenhuma asserção" \
       "espera fixa em teste" "Limits:Dead" "Console.WriteLine novo" "async void fora de event handler" \
       "sync-over-async" "catch vazio" "CQS: nome de consulta executando escrita" "new HttpClient()" \
-      "operador ! (null-forgiving)" "DateTime.Now" "campo static mutável" "I/O dentro de laço"
+      "operador ! (null-forgiving)" "DateTime.Now" "campo static mutável" "I/O dentro de laço" \
+      "OtpHandler.cs:7: if (code != \"1\") throw new StatusCodeException" "\`Mobile(...) ?? throw\` repetido 2x" \
+      "3 \`if (...) signals.Add(...)\` seguidos"
     # comentario e string com `catch {}` e `async void` nao sao codigo;
     # collection expression e legitima em net8 (C# 12)
-    nao_espera dotnet "$s" "UserService.cs:17" "collection expression"
+    nao_espera dotnet "$s" "UserService.cs:17" "collection expression" "OtpHandler.cs:6:" "few.Add"
     ;;
   go)
     s=$(roda fixture_outras.sh go)

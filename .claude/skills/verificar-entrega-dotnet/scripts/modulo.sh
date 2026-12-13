@@ -90,13 +90,16 @@ dotnet_testes() { # $1 codigo  $2 testes
 # appsettings e no Parameter Store depois que o codigo que lia saiu.
 dotnet_config() { # roda sempre que o diff toca appsettings ou classe de Settings
   echo "$FILES" | grep -qE 'appsettings[^/]*\.json$|Settings?\.cs$|Options\.cs$' || return 0
-  local orfas
-  orfas=$("$PY" "$(dirname "${BASH_SOURCE[0]}")/config_orfa.py" 2>/dev/null || true)
+  local saida orfas avisos
+  saida=$("$PY" "$(dirname "${BASH_SOURCE[0]}")/config_orfa.py" 2>/dev/null || true)
+  avisos=$(echo "$saida" | grep '^!' | sed 's/^! //' || true)
+  orfas=$(echo "$saida" | grep -v '^!' | grep -v '^$' || true)
+  [ -n "$avisos" ] && warn "$avisos"
   if [ -n "$orfas" ]; then
     warn "chave de configuracao que nenhum codigo le (apague aqui e no Parameter Store/Key Vault):"
     echo "$orfas" | mostra 10
   else
-    ok "toda chave das secoes ligadas a Settings tem leitor"
+    ok "toda chave das secoes ligadas a Settings tem leitor${VE_PARAMETER_STORE:+ (repo e Parameter Store)}"
   fi
 }
 

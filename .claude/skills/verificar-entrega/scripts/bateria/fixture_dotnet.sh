@@ -68,6 +68,30 @@ public class UserService
     }
 }
 EOF
+# regras de negocio: throw esperado, guarda repetida, cadeia de if + Add.
+# Negativos: ArgumentNullException e guarda de programacao; dois ifs nao formam cadeia.
+mkdir -p src/Domain
+cat > src/Domain/OtpHandler.cs <<'EOF'
+public class OtpHandler
+{
+    public string Check(string code, string phone, string typed)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        if (code.Length == 0) throw new ArgumentNullException(nameof(code));
+        if (code != "1") throw new StatusCodeException("Codigo invalido");
+        var a = Mobile(phone) ?? throw new InvalidOperationException("tel");
+        var b = Mobile(typed) ?? throw new InvalidOperationException("tel");
+        var signals = new List<string>();
+        if (a.Length > 1) signals.Add("a");
+        if (b.Length > 1) signals.Add("b");
+        if (code.Length > 1) signals.Add("c");
+        var few = new List<string>();
+        if (a.Length > 2) few.Add("x");
+        if (b.Length > 2) few.Add("y");
+        return a + b + signals.Count + few.Count;
+    }
+}
+EOF
 # outra classe com uma propriedade de mesmo nome, lida em outro arquivo: nao
 # pode manter viva a chave morta Limits:Dead
 cat > src/Other.cs <<'EOF'

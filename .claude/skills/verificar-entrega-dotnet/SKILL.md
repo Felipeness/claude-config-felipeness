@@ -77,11 +77,25 @@ Por que existe: `LoginRisk:HonestNotFound:GlobalPerMinuteSunday` e companhia fic
 teste de configuração ainda conferia `Conversion.Mode`, o que mantinha a seção parecendo
 viva, e gente experiente gastou tempo ajustando no pico de domingo um valor que não fazia
 nada. Rodado contra a `main` do `bff_login` daquele dia, o detector aponta exatamente as 6
-chaves mortas. Nos outros repos, os achados foram reais: `RetryPolicyAttempt` configurado
-em 6 serviços do `bff_onboarding` e nunca lido (quem olha o appsettings acha que tem retry).
+chaves mortas. Nos outros repos, os achados foram reais: `RetryPolicyAttempt: 2` configurado
+em 6 serviços do `bff_onboarding` e nunca lido. O retry existe, mas vem do `common_core`
+(`AddFamilhaoHttpClient`, seção `Resilience`, só GET) desde abril de 2026; quem muda
+`RetryPolicyAttempt` achando que ajusta o retry não muda nada.
 
-Limites: é busca por texto, sem tipo. E o gate não enxerga Parameter Store nem Key Vault:
-ao apagar a chave do repo, apague também lá.
+Seção que morreu inteira sai como uma linha só (`LoginRisk:HonestNotFound`): a checagem
+desce do topo até a chave e aponta o primeiro nível que ninguém lê.
+
+**Parameter Store (opcional).** Com `VE_PARAMETER_STORE=<perfil AWS>` no ambiente, o gate
+lista **só os nomes** das chaves do serviço (`aws ssm describe-parameters`, que não devolve
+valor) em `/familhao/<Projeto Web ou Worker>/...` e aplica a mesma regra. Sem sessão AWS ou
+passando de 10 s, avisa e segue só com o repo. Depois da PR que limpou o `bff_login`, é
+ele que lembra: `Parameter Store .../LoginRisk/HonestNotFound/GlobalPerMinuteSunday: LoginRisk:HonestNotFound`.
+
+```bash
+VE_PARAMETER_STORE=familhao-prd bash ~/.claude/skills/verificar-entrega/scripts/check.sh origin/main
+```
+
+Limites: é busca por texto, sem tipo. Key Vault ainda não é lido.
 
 ## SOBRAS
 
@@ -112,6 +126,15 @@ traz as regras de C#, sempre só em linha que o diff adicionou:
 | campo `static` mutável | ATENÇÃO | estado global entre requisições |
 | `ReadJwtToken`/`new JwtSecurityToken(token)` sem `ValidateToken` no arquivo | ATENÇÃO | só vale para token que acabou de vir do IAM na mesma chamada |
 | `await`, `Execute*` ou `Query*` dentro de laço tocado pelo diff | ATENÇÃO | N+1; busque em lote ou `Task.WhenAll` com limite |
+| `throw new` novo em `Domain/`, `Handlers/`, `Usecases/`, `Services/`, `Application/` que não seja guarda de programação | ATENÇÃO | erro de negócio esperado vira exceção e, num `catch` genérico, 500 (OD-252). Devolva `ErrorOr` |
+| a mesma `X(...) ?? throw` duas ou mais vezes no arquivo | ATENÇÃO | validação copiada diverge; extraia um tipo com `Parse` (smart constructor) |
+| três ou mais `if (...) lista.Add(...)` na mesma lista | ATENÇÃO | estratégia disfarçada; vire tabela `(nome, predicado)` + LINQ |
+
+Guarda de programação, que continua exceção: `ArgumentException` e derivadas,
+`NotImplementedException`, `NotSupportedException`, `UnreachableException`,
+`ObjectDisposedException`, `OperationCanceledException`. Os exemplos de como fica o código
+certo estão nas skills `csharp` (seções de erros, smart constructor e tabela de regras) e
+`functional-programming` (`references/csharp.md`).
 
 `Try*` fica fora do CQS: `TryGetValue` e afins escrevem no `out` por contrato. `lista.Add(`
 em variável local é acumulador, não comando; só conta escrita em `_campo` ou `this.campo`.
@@ -119,6 +142,15 @@ em variável local é acumulador, não comando; só conta escrita em `_campo` ou
 O parser lê a assinatura inteira, mesmo quebrada em várias linhas. Construtor fica fora do
 limite de 3 parâmetros: com injeção de dependência ele recebe tudo que a classe usa, e 5
 dependências ali é o normal.
+
+## Hook depois de editar
+
+`~/.claude/hooks/csharp-after-edit.js` (PostToolUse em Edit/Write) roda as regras de
+desenho acima no `.cs` que acabou de ser salvo, e a config órfã quando a edição toca
+`*Settings.cs`/`*Options.cs`/`appsettings*.json` ou apaga código. O achado volta como
+contexto na mesma rodada, sem esperar o gate. Só aparece chave órfã que o trecho editado
+cita: órfã antiga do repo não é desta edição. O Parameter Store fica de fora do hook
+(chamar a AWS a cada save deixaria o editor lento); ele roda no gate. Nunca bloqueia.
 
 ## Regra nova
 

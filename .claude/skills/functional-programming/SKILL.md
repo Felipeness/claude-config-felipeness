@@ -1,11 +1,13 @@
 ---
 name: functional-programming
-description: Comprehensive functional programming principles for TypeScript — pure functions, immutability, idempotency, side effect isolation, composition, Railway Oriented Programming, parse don't validate, total functions, CQS, closures, lenses, lazy evaluation, property-based testing, and declarative patterns. Use when writing, reviewing, or refactoring any code to reduce bugs, improve testability, and eliminate hidden state.
+description: Comprehensive functional programming principles for TypeScript (and C#, in references/csharp.md) — pure functions, immutability, idempotency, side effect isolation, composition, Railway Oriented Programming, parse don't validate, total functions, CQS, closures, lenses, lazy evaluation, property-based testing, and declarative patterns. Use when writing, reviewing, or refactoring any code to reduce bugs, improve testability, and eliminate hidden state.
 ---
 
 # Functional Programming — Principles & Patterns
 
 Write code that is predictable, testable, and composable. Isolate side effects. Make invalid states unrepresentable. Prefer data transformations over mutations.
+
+Examples below are TypeScript. **Writing C#?** Read `references/csharp.md`: the same principles as C# idioms (`ErrorOr` railway, records and `with`, sealed record unions with exhaustive `switch`, smart constructors, rule tables), with real cases from the Familhão repos and what the gate enforces.
 
 ---
 
