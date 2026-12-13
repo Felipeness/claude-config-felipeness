@@ -5,7 +5,7 @@ description: Módulo Python do gate verificar-entrega. Checa requires-python, .p
 
 # Verificar entrega: Python
 
-Módulo carregado pelo roteador `verificar-entrega`. Rodar o gate é sempre pelo roteador:
+Módulo carregado pelo roteador `verificar-entrega`. Boas práticas da linguagem, com o porquê de cada regra, estão na skill `functional-programming`. Rodar o gate é sempre pelo roteador:
 
 ```bash
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh [base]

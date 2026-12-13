@@ -67,6 +67,7 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 │   ├── codebase-analysis/    # Analise multi-agente de repos
 │   ├── coding-guidelines/    # Padroes de codigo TS/React
 │   ├── copywriting/          # Marketing content
+│   ├── csharp/               # Standards C#/.NET para quem vem de Node/TS
 │   ├── debugging/            # Investigacao estruturada de bugs
 │   ├── figma-code-connect/   # Figma Code Connect mappings
 │   ├── figma-to-code/        # Pipeline pixel-perfect Figma
@@ -89,6 +90,7 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 │   ├── react/                # Best practices React 19/Next.js
 │   ├── refactoring/          # Refatoracao segura
 │   ├── review-changes/       # Code review workflow
+│   ├── rust/                 # Standards Rust para quem vem de Node/TS
 │   ├── reviewing-code/       # PR/commit reviews
 │   ├── software-engineering/ # Principios core
 │   ├── typescript/           # Standards TypeScript/JS

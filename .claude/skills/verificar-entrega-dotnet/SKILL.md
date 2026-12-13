@@ -5,7 +5,7 @@ description: Módulo .NET (C#) do gate verificar-entrega. Checa TargetFramework 
 
 # Verificar entrega: .NET
 
-Módulo carregado pelo roteador `verificar-entrega`. Rodar o gate é sempre pelo roteador:
+Módulo carregado pelo roteador `verificar-entrega`. Boas práticas da linguagem, com o porquê de cada regra, estão na skill `csharp`. Rodar o gate é sempre pelo roteador:
 
 ```bash
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh [base]
@@ -56,21 +56,32 @@ Roda quando o diff toca `appsettings*.json` ou uma classe `*Settings.cs`/`*Optio
 (`scripts/config_orfa.py`). Uma chave é órfã quando:
 
 1. a seção de topo é **nossa**: declarada como propriedade (`public LoginRiskSettings LoginRisk { get; set; }`)
-   ou classe (`LoginRiskSettings`) em código de produção do repo. Seção só citada por nome
-   (`GetSection("FamilhaoCache")`) pode ser lida por pacote NuGet, e fica de fora;
-2. e a chave não aparece em nenhum `.cs` de produção **fora da própria declaração**.
+   ou classe (`LoginRiskSettings`) em código de produção. Seção só citada por nome, ou
+   obtida crua (`GetRequiredSection("VertemLogs")` sem `Configure<>`/`Bind`/`Get<>`) e
+   entregue a um pacote, fica de fora: quem lê pode ser o pacote;
+2. a seção mãe é **consumida**: alguma chave irmã é lida, ou a própria seção é acessada
+   (`LoginRisk.HonestNotFound.RedisTimeoutMs` prova que `HonestNotFound` é lida, mesmo
+   sem essa chave no appsettings);
+3. e a chave não aparece em nenhum `.cs` de produção **fora da própria declaração**.
    Declaração sozinha não é leitura, e teste também não conta.
+
+**Nome repetido:** quando a mesma chave é declarada em mais de uma classe (`PerIpPerHour`
+no `HonestNotFound` e no `ReviewerLogin`), a leitura só conta num arquivo que também cite a
+seção mãe. Sem isso, a leitura do `ReviewerLogin` mantinha viva a chave morta do `HonestNotFound`.
+
+A mesma chave repetida nos `appsettings.<Ambiente>.json` sai numa linha só, com a contagem
+de arquivos.
 
 Por que existe: `LoginRisk:HonestNotFound:GlobalPerMinuteSunday` e companhia ficaram no
 `appsettings.json` e no Parameter Store de produção depois que o código que lia saiu. Um
 teste de configuração ainda conferia `Conversion.Mode`, o que mantinha a seção parecendo
-viva. Gente experiente gastou tempo ajustando no pico de domingo um valor que não fazia
-nada. Rodado contra a `main` do `bff_login` daquele dia, o detector aponta exatamente as 5
-chaves mortas e nenhuma outra.
+viva, e gente experiente gastou tempo ajustando no pico de domingo um valor que não fazia
+nada. Rodado contra a `main` do `bff_login` daquele dia, o detector aponta exatamente as 6
+chaves mortas. Nos outros repos, os achados foram reais: `RetryPolicyAttempt` configurado
+em 6 serviços do `bff_onboarding` e nunca lido (quem olha o appsettings acha que tem retry).
 
-Limite: a busca é por nome. Uma chave com o mesmo nome de outra propriedade lida em outro
-lugar (`PerIpPerHour` do `ReviewerLogin`) passa como lida. E o gate não enxerga o Parameter
-Store nem o Key Vault: ao apagar a chave do repo, apague também lá.
+Limites: é busca por texto, sem tipo. E o gate não enxerga Parameter Store nem Key Vault:
+ao apagar a chave do repo, apague também lá.
 
 ## SOBRAS
 
@@ -105,8 +116,9 @@ traz as regras de C#, sempre só em linha que o diff adicionou:
 `Try*` fica fora do CQS: `TryGetValue` e afins escrevem no `out` por contrato. `lista.Add(`
 em variável local é acumulador, não comando; só conta escrita em `_campo` ou `this.campo`.
 
-Limite do parser: a assinatura é lida só na primeira linha, então parâmetro que quebra
-linha não entra na contagem (o construtor com 5 dependências injetadas aparece com 0).
+O parser lê a assinatura inteira, mesmo quebrada em várias linhas. Construtor fica fora do
+limite de 3 parâmetros: com injeção de dependência ele recebe tudo que a classe usa, e 5
+dependências ali é o normal.
 
 ## Regra nova
 
