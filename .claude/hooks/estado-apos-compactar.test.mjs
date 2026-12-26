@@ -62,6 +62,18 @@ describe('estado depois da compactacao', () => {
     assert.match(saida, /Tarefa em andamento: releia .*\/ABC-2\.md/);
   });
 
+  it('so aponta tarefa que ainda tem o que fazer', () => {
+    const tarefas = join(pasta, '.claude', 'guidelines');
+    mkdirSync(tarefas, { recursive: true });
+    const comEstado = (estado) => {
+      writeFileSync(join(tarefas, 'ABC-1.md'), estado);
+      return roda({ input: { command: 'cat ~/.claude/guidelines/ABC-1.md' } });
+    };
+    assert.equal(comEstado('- [x] 1. x\n- [x] 2. y'), '');
+    assert.match(comEstado('- [x] 1. x\n- [ ] 2. y'), /ABC-1\.md/);
+    assert.match(comEstado('# ABC-1\nEsperando o ok do desenho'), /ABC-1\.md/);
+  });
+
   it('ignora tarefa citada que nao existe no disco', () => assert.equal(roda({ input: { command: 'cat ~/.claude/guidelines/ABC-9.md' } }), ''));
 
   it('sai calado quando a sessao nao tocou repositorio', () => assert.equal(roda({ cwd: pasta }), ''));

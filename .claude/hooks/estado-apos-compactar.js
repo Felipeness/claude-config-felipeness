@@ -49,10 +49,18 @@ function leCauda(arquivo) {
 }
 
 // Arquivo de estado da skill guidelines citado por ultimo na sessao. O exemplo do proprio
-// texto da skill tambem casa, por isso so vale o que existe no disco.
+// texto da skill tambem casa, por isso so vale o que existe no disco e ainda tem o que fazer.
 function tarefaDaSessao(texto) {
-  const arquivos = [...texto.matchAll(TAREFA_RE)].map((m) => path.join(os.homedir(), '.claude', 'guidelines', m[1]));
-  return arquivos.findLast((arquivo) => fs.existsSync(arquivo))?.replace(/\\/g, '/');
+  const citados = [...texto.matchAll(TAREFA_RE)].map((m) => m[1]).reverse();
+  const arquivos = [...new Set(citados)].map((nome) => path.join(os.homedir(), '.claude', 'guidelines', nome));
+  return arquivos.find(aberta)?.replace(/\\/g, '/');
+}
+
+// Sem bloco nenhum tambem e tarefa aberta: pode estar esperando o ok do desenho.
+function aberta(arquivo) {
+  if (!fs.existsSync(arquivo)) return false;
+  const estado = fs.readFileSync(arquivo, 'utf8');
+  return /^\s*- \[ \]/m.test(estado) || !/^\s*- \[x\]/im.test(estado);
 }
 
 // Do mais recente para o mais antigo.
