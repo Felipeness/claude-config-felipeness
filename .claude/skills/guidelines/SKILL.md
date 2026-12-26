@@ -37,13 +37,13 @@ Dinheiro, acesso e segurança pedem mais revisão no fim, na seção 6. Não ped
 3. Decida o que o pedido não diz, do jeito que o código vizinho já faz: vazio, limite, repetido, texto digitado com espaço ou em outra caixa, item que muda ou é cancelado depois, falha no meio, dado de outra conta. Cada escolha vira uma linha de Decisões.
 4. Parte do pedido fica para depois, mesmo que a pessoa diga que pede de novo? Grave agora o arquivo da seção 4, com o pedido inteiro e um `- [ ]` para cada parte que falta. Sem ele, o próximo "continua" não tem o que continuar.
 
-Pergunte só quando duas leituras dão entregas diferentes e nem o código nem o dado decide: uma pergunta, com a sua recomendação, e adiante o que não depende dela.
+Pergunte só quando duas leituras dão entregas diferentes e nem o código nem o dado decide: uma pergunta, com a sua recomendação, e adiante o que não depende dela. O defeito não se repete como a pessoa contou, mas outro explica o que ela viu: corrija esse e diga que a ligação é hipótese.
 
 ## 3. Faça
 
 1. Abra a branch a partir da base: `fix/ABC-123-descricao`, ou `fix/descricao` sem card. O mesmo assunto já tem PR aberta: continue na branch dela. O que já estava alterado ou solto na pasta é da pessoa: deixe onde está e adicione ao commit só os seus arquivos, pelo nome. Outra conversa no mesmo clone: use worktree.
 2. Escreva a prova e veja falhar pelo sintoma do pedido. Depois faça o mínimo que a faz passar.
-3. Procure a mesma causa nos vizinhos com `git grep`. A mesma conta errada: corrija junto. Outro assunto: uma linha no fim.
+3. Procure a mesma falha nos vizinhos com `git grep`. Ela em outro lugar faz parte do pedido, mesmo que ele cite um arquivo só: corrija junto, num commit à parte, fácil de tirar. Outro assunto: uma linha no fim.
 4. Guardou valor calculado (índice, cache, total)? Teste o que acontece quando a origem muda e quando é apagada.
 5. README, docs e ajuda do comando que descrevem o que mudou entram no mesmo commit.
 6. Commit e push a cada parte provada: `fix(ABC-123): soma das parcelas bate com o total`, até 72 caracteres, com a primeira letra minúscula (`feat: baixa os pedidos em CSV`, não `feat: GET /pedidos.csv`).
@@ -100,7 +100,7 @@ Depois do ok, siga até a PR: blocos no arquivo, a skill `pre-implementation-aud
 ## 6. Feche
 
 1. No commit final, rode a suíte inteira e a prova de cada parte de novo.
-2. Use a mudança como a pessoa usaria: o caminho principal, o vazio e o erro. Para subir o app, use uma porta livre em `127.0.0.1`, guarde o PID e no fim encerre esse PID. Quem já estava na porta não é seu.
+2. Use a mudança como a pessoa usaria: o caminho principal, o vazio e o erro. Suba o app num comando só dele, numa porta livre de `127.0.0.1`; no fim encerre e confira que a porta fechou. Quem já estava na porta não é seu.
 3. Releia o pedido item por item contra o diff. Item sem prova não está pronto, e decisão sua que afrouxa o pedido volta ao que foi pedido.
 4. Direto: rode `bash ~/.claude/skills/verificar-entrega/scripts/check.sh <base>` e corrija o que ele acusar no seu diff. A linha `risco:` diz a revisão: `pequena`, nenhuma; `normal`, a skill `code-review` com `medium <base>...HEAD`; `arriscada`, com `high`. Em blocos e com ok: chame a skill `verificar-entrega`.
 5. Abra a PR com título no padrão do commit e este corpo:
