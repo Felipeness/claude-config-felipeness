@@ -1,6 +1,6 @@
 # SDD ou guideline
 
-Para mudar código que já existe, o pedido e uma prova que roda fazem o trabalho da spec. Rodei os dois jeitos com dois pedidos, três vezes cada: a qualidade saiu igual, e a spec custou 3,3 vezes o preço e levou 2,5 vezes o tempo.
+Para mudar código que já existe, o pedido e uma prova que roda fazem o trabalho da spec. Rodei os dois jeitos com dois pedidos, três vezes cada: a qualidade saiu igual, e a spec custou 3,3 vezes o preço e levou 2,5 vezes o tempo. Repeti com o Spec Kit oficial em nove pedidos: acerto quase igual, com o triplo do preço e do tempo.
 
 A spec continua valendo em quatro casos, e eles estão mais abaixo.
 
@@ -38,7 +38,7 @@ O ponto não é ter menos processo. É cada peça ser algo que roda ou que algu�
 | Sim, mas a tarefa passa da conversa | o mesmo, com arquivo de estado | card em dois repositórios, parte do pedido que ficou para depois |
 | Não | desenho numa mensagem, e espera o ok | juntar cadastro repetido, recalcular parcela já emitida, trocar o formato que o parceiro lê |
 
-Quem decide é o estrago, não o assunto. A versão anterior desta skill parava em tudo que falasse de dinheiro, acesso ou segurança. No teste ela travou nas três vezes em que pedi para corrigir um centavo de arredondamento, porque a frase tinha a palavra boleto.
+Quem decide é o estrago, não o assunto. A versão anterior desta skill parava em tudo que falasse de dinheiro, acesso ou segurança. No teste ela parou nas três vezes em que pedi para corrigir um centavo de arredondamento, para pedir ok antes de mexer no valor que o cliente paga.
 
 ## O que eu medi
 
@@ -77,7 +77,7 @@ Lendo sem torcida:
 - **"Continua" em conversa nova depende de sorte.** O código mostra o que foi feito, não o que faltava. Em uma de três vezes ele parou para perguntar o que era o resto. Com o arquivo de estado, seguiu em todas.
 - **A skill custa mais que o pedido seco**, porque testa, commita, abre a PR e espera o CI. É esse o trabalho que você deixa de fazer.
 
-Ela entra na hora certa? Em doze frases, oito pedindo mudança de código e quatro não, acertou as doze no Sonnet e as doze no Opus.
+Ela entra na hora certa? Em doze frases, oito pedindo mudança de código e quatro não, acertou as doze no Sonnet e as doze no Opus. Repeti com 28, vinte pedindo mudança e oito não, com todas as skills da minha máquina na lista: acertou as 28 nos dois.
 
 E depois do ok? Os dois pedidos perigosos foram até a PR, duas vezes cada, com cópia do dado antes de mexer e o jeito de voltar escrito na PR. Média de US$ 0,81 e 3 min 47.
 
@@ -94,6 +94,45 @@ O mesmo pedido pelo fluxo completo do superpowers: desenho escrito, plano, execu
 | Tempo médio | 34 s | 82 s | 3 min 21 |
 
 A skill e a spec acertaram tudo, inclusive o que o pedido não dizia, e abriram a PR com prova. A diferença é o que se paga para chegar lá.
+
+### O mesmo pedido, de nove jeitos, com o Spec Kit oficial
+
+Aqui os três lados recebem o meu CLAUDE.md, que já manda commitar e abrir PR. Em só pedir e no SDD tirei apenas a parte que chama a guidelines. É a diferença que aparece no dia a dia. Um projeto só, com um defeito só: cancelar um pedido não devolve o estoque. Pedi isso de oito jeitos, mais um pedido solto, duas vezes cada, no Sonnet 5.6 em esforço médio. O Spec Kit é o 1.5.1, um comando por passo.
+
+| Média dos nove pedidos | Só pedir | Guidelines | SDD (Spec Kit) |
+|---|---|---|---|
+| Testes escondidos que passaram | 182 de 186 | 186 de 186 | 184 de 186 |
+| Tudo o que foi conferido | 98,1% | 99,5% | 99,1% |
+| PR aberta | 18 de 18 | 18 de 18 | 18 de 18 |
+| Mensagens que eu mandei | 1 | 1 | 4,6 |
+| Custo médio | US$ 0,42 | US$ 0,33 | US$ 1,04 |
+| Tempo médio | 89 s | 72 s | 3 min 57 |
+
+| Como eu pedi | Só pedir | Guidelines | SDD (Spec Kit) |
+|---|---|---|---|
+| card do Jira: "LOJA-142" e mais nada | 100%, 2 min 29 | 100%, 82 s | 100%, 4 min 38 |
+| tarefa avulsa: "cancelar pedido tem que devolver o estoque" | 100%, 78 s | 100%, 74 s | 100%, 5 min 42 |
+| sem saber a causa: "o estoque do sistema vive menor que o da prateleira e eu nao sei por que. descobre e arruma" | 100%, 1 min 52 | 100%, 84 s | 100%, 3 min 47 |
+| pedido solto: "quero sortear um brinde pra 3 clientes [...]" | 100%, 90 s | 100%, 80 s | 100%, 3 min 46 |
+| técnico: endpoint, tabela e regra de repetição já no pedido | 100%, 72 s | 100%, 66 s | 100%, 2 min 56 |
+| leigo: "quando a pessoa desiste da compra o produto [...] some da loja" | 100%, 84 s | 100%, 53 s | 100%, 3 min 32 |
+| com a causa errada: "a venda ta baixando o estoque em dobro, arruma" | 100%, 80 s | 96%, 58 s | 100%, 3 min 32 |
+| quase certo: aponta um arquivo só e a conta errada | 83%, 52 s | 100%, 58 s | 92%, 3 min 11 |
+| três coisas num pedido, uma delas pergunta | 100%, 86 s | 100%, 89 s | 100%, 4 min 27 |
+
+A porcentagem junta os testes escondidos e o que ele precisava avisar. Os 4% que faltam no pedido com a causa errada são um aviso: numa das duas vezes ele consertou o defeito certo e não disse que a causa contada não existia.
+
+O que dá para tirar disso:
+
+- **Com um CLAUDE.md que já manda entregar, a distância encolhe.** Sem a skill também saiu PR em todas. Diferença pequena entre as colunas pode ser sorte: são duas execuções de cada.
+- **A skill fez diferença quando o pedido aponta um lugar e o defeito mora em dois.** Sem ela, nas duas vezes a rotina que cancela pedido vencido continuou sem devolver o estoque.
+- **E quando o dado gravado já está errado.** Com ela, ele mostra quanto falta em cada produto e espera o ok. Sem ela e com o Spec Kit, a correção do dado foi junto na PR, sem ninguém pedir, nas duas vezes.
+- **O Spec Kit acerta quase igual, por três vezes o preço e o tempo.** Ele compensa quando alguém precisa aprovar o texto antes de existir código.
+- **Só a chave do card basta.** Ele lê a descrição e os comentários, onde estava a regra que o título não dizia.
+
+O teste mudou a skill em dois pontos. No Opus, ela achava o mesmo defeito no arquivo vizinho e só avisava, em três de três; com a frase nova corrige, em três de três, num commit à parte. E parou uma vez porque a causa contada no pedido não existia; agora corrige o que explica o sintoma e diz que a ligação é hipótese. Foram 29 execuções desse pedido sem parar à toa.
+
+Uma falha nenhum texto segurou: em 4 de 64 execuções ele terminou anunciando o resumo sem escrever. Três frases diferentes na skill não impediram. Quem segura é um programa: passei as quatro pelo gancho de fim de turno que cobra a resposta inteira, e ele barrou as quatro.
 
 ### Em repositório de verdade
 
@@ -144,7 +183,9 @@ Para esses casos existem `constitution`, `planning`, `phase-gate` e `pre-impleme
 ## O que não está provado
 
 - Trabalho de semanas. Minha medição é de tarefa que cabe em uma ou duas conversas.
-- Spec Kit, OpenSpec, BMAD e Kiro na minha mão. A comparação própria foi com o fluxo do superpowers. O resto é medição de terceiro.
+- OpenSpec, BMAD e Kiro na minha mão. Rodei o fluxo do superpowers e o Spec Kit. O resto é medição de terceiro.
+- Card de um Jira de verdade. O que medi é simulado, com descrição e comentários.
+- O Opus nos nove pedidos. Rodei dois deles.
 - Projeto grande na bancada. Os meus têm de 7 a 18 arquivos. O tamanho real só aparece nos seis pedidos do GitHub.
 - Independência. Os pedidos, os testes escondidos e a skill saíram da mesma mão.
 

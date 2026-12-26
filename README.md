@@ -10,7 +10,7 @@
 
 ## Novidades (Dezembro 2026)
 
-- **Fluxo `guidelines` refeito** — do pedido a PR aberta, sem spec antes do codigo, inclusive em tarefa pequena. O que decide se ele para e o estrago (reverter o commit conserta tudo?), nao o assunto. Medido contra o pedido puro e contra o fluxo com spec: [docs/sdd-vs-guideline.md](docs/sdd-vs-guideline.md).
+- **Fluxo `guidelines` refeito** — do pedido a PR aberta, sem spec antes do codigo, inclusive em tarefa pequena. O que decide se ele para e o estrago (reverter o commit conserta tudo?), nao o assunto. Medido contra o pedido puro, contra o fluxo com spec e contra o Spec Kit oficial: [docs/sdd-vs-guideline.md](docs/sdd-vs-guideline.md).
 - **Trava de comandos reescrita** — `hooks/trava-comandos.js` le o comando como o shell leria, com aspas, variavel e `&&`, em vez de procurar texto. Nos 1.207 comandos de teste (`hooks/trava/casos.json`), a anterior deixava passar 519 perigosos e barrava 92 inocentes. Esta acerta todos.
 - **Copia antes do estrago** — `hooks/rede-git.js` guarda o que nao foi commitado em `refs/resgate/` antes de `reset`, `clean`, `checkout` e `rm`.
 - **Check do repositorio antes de encerrar** — `hooks/stop-check.js` roda o comando que voce escolheu em `~/.claude/checks.json`, e o gate de PR roda o completo.
@@ -349,7 +349,7 @@ Publicar       →  verificar-entrega + open-pr
 
 **Quando**: Qualquer mudanca de codigo, do ajuste de uma linha a tarefa de varios dias.
 
-`/guidelines <pedido ou link do card>` vai do pedido ate a PR aberta. Antes do codigo, so duas linhas: o que vai mudar e o comando que prova. Depois: a prova falhando, o codigo, commit, PR e CI.
+Escreva o pedido do seu jeito, ou so a chave do card: ela entra sozinha, sem comando. `/guidelines <pedido ou link do card>` faz o mesmo, para quando voce quer ter certeza. Vai do pedido ate a PR aberta. Antes do codigo, so duas linhas: o que vai mudar e o comando que prova. Depois: a prova falhando, o codigo, commit, PR e CI.
 
 Uma pergunta escolhe o caminho: **se eu errar, reverter o commit conserta tudo?**
 
