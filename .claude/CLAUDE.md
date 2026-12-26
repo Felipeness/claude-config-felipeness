@@ -70,6 +70,7 @@ A skill `guidelines` conduz todo pedido que muda código, do ajuste de um commit
 - Commit, push e PR a cada passo concluído, na branch de trabalho, sem pedir, em repositório meu público também. Merge só quando eu mandar.
 - Branch: `tipo/ABC-1234-descricao-curta`, ou `tipo/descricao-curta` sem card.
 - Commit e título de PR: `tipo(ABC-1234): descrição em minúscula`, ou `tipo: descrição` sem card, até 72 caracteres. O ticket é obrigatório se a branch tem um. `feat` é funcionalidade nova; apagar coisa é `chore` ou `refactor`.
+- Repositório meu tem `main` como branch principal, sempre. Nunca criar em `master`, e se achar um assim, passar para `main`. Repositório da empresa fica como está.
 - Repositório com `master` e `develop`: resolver o conflito com `master` primeiro e tirar dessa branch a que vai para `develop`.
 - Tamanho sozinho não é motivo para fatiar. Primeiro cortar repetição, plano em markdown e código sem uso. Mesmo assunto com PR aberta: o commit entra nela.
 - A descrição da PR só traz o que foi rodado; o que não rodou, me dizer na conversa antes de abrir. Nunca escrever que testou sem ter testado. No fim dela:
