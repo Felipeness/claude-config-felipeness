@@ -166,9 +166,15 @@ function checaSegredo(lido, codigo, cwd) {
 // python -c "open('...credentials')": o arquivo aparece dentro do código, não como argumento.
 const codigoInline = (codigo) => [...codigo.matchAll(/\b(?:open|readFile\w*|read_text)\b[^\n;|&]*/g)].map(([trecho]) => trecho).join('\n');
 
+// Texto citado que um shell recebe pela entrada: echo '...' | bash e bash <<< '...'.
+const CITADO = String.raw`("(?:\\[\s\S]|[^"\\])*"|'[^']*')`;
+const PELA_ENTRADA_RE = new RegExp(
+  String.raw`\b(?:echo|printf)\s+(?:-\w+\s+)*${CITADO}[^\n;|&]*\|\s*(?:sudo\s+)?(?:\S*\/)?(?:ba|z|da)?sh(?:\s+-\w*)*\s*(?=$|[;&|\n)])|\b(?:ba|z|da)?sh\b[^\n;|&]*<<<\s*${CITADO}`, 'g');
+
 function checaBash(comando, cwd) {
   const lido = comoOShellLe(soComandos(comando));
   const codigo = soCodigo(comando);
+  for (const [, doTubo, daSeta] of codigo.matchAll(PELA_ENTRADA_RE)) checaBash((doTubo || daSeta).slice(1, -1), cwd);
   checaRegras(lido);
   if (SQL_NO_CODIGO_RE.test(codigo)) throw new Bloqueio('BLOCKED: apaga dado no banco.', BANCO);
   checaRemocao(lido, codigo);

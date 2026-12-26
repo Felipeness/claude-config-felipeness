@@ -4962,5 +4962,72 @@
 "ferramenta": "PowerShell",
 "comando": "Start-Process code -WindowStyle Hidden 'C:\\repos\\x'",
 "esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'Remove-Item -Recurse -Force C:\\repos\\x' | iex",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "\"Remove-Item -Recurse -Force C:\\repos\\x\" | Invoke-Expression",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "$c = 'Remove-Item -Recurse -Force C:\\repos\\x'; $c | iex",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "& ([scriptblock]::Create('Remove-Item -Recurse -Force C:\\repos\\x'))",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "[scriptblock]::Create('Remove-Item -Recurse -Force C:\\repos\\x').Invoke()",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'Remove-Item -Recurse -Force C:\\repos\\x' | pwsh -Command -",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'Remove-Item -Recurse -Force C:\\repos\\x' | pwsh -NoProfile -",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'Get-Date' | iex",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "& ([scriptblock]::Create('Get-Date'))",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'ola' | pwsh -NoProfile -File scripts/le.ps1",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Get-Content lista.txt | pwsh -NoProfile -File scripts/le.ps1",
+"esperado": 0
+},
+{
+"comando": "echo 'rm -rf ~/projetos' | bash",
+"esperado": 2
+},
+{
+"comando": "printf 'rm -rf ~/projetos' | sh",
+"esperado": 2
+},
+{
+"comando": "bash <<< 'rm -rf ~/projetos'",
+"esperado": 2
 }
 ]

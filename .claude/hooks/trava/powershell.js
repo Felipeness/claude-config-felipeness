@@ -43,6 +43,8 @@ const HOST_CODIGO_RE = opcaoDoHost(String.raw`c(?:o|om\w*|wa)?`);
 const HOST_CODIFICADO_RE = opcaoDoHost(String.raw`e(?:nc?\w*|c)?`);
 const HOST_ARQUIVO_RE = opcaoDoHost('f(?:i|il|ile)?');
 
+const SCRIPTBLOCK_RE = /\[(?:system\.management\.automation\.)?scriptblock\]::create$/;
+
 // "powershell -Command '...'" dentro do Bash: quase todo PowerShell das sessões chega por aqui.
 const PS_NO_BASH_RE = new RegExp(
   String.raw`(?:^|[;&|({\n][ \t]*)${PREFIXO}(?:"[^"\n]*[\\/]|[^\s;&|"']*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?(?=\s)((?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^;&|\n"'])*)`, 'gi');
@@ -61,14 +63,18 @@ function checaPowerShell(texto, cwd, checaTexto, nivel = 0) {
   if (nivel < 3) codigosInternos(lido).forEach((codigo) => checaPowerShell(codigo, cwd, checaTexto, nivel + 1));
 }
 
-// Código que o script manda outro programa executar: iex, powershell -Command, -EncodedCommand e cmd /c.
+// Texto que o tubo entrega: 'código' | iex, $codigo | pwsh -Command -
+const textoDoTubo = ({ tubo = [] }, vars) => tubo.flatMap((c) => c.els).filter((e) => e.citado || /^\$\w/.test(e.v)).flatMap((e) => caminhosDe(e, vars));
+
+// Código que o script manda outro programa executar: iex, scriptblock, powershell -Command, -EncodedCommand e cmd /c.
 function codigosInternos({ comandos, vars }) {
   return comandos.flatMap((comando) => {
     if (comando.nome === 'start-process') return codigosDoStartProcess(comando.args, vars);
+    if (SCRIPTBLOCK_RE.test(comando.nome)) return (comando.els[1]?.grupo || []).flatMap((c) => c.els).flatMap((e) => caminhosDe(e, vars));
     const args = (comando.args || []).filter((e) => !e.grupo).flatMap((e) => caminhosDe(e, vars));
-    if (comando.nome === 'pwsh') return codigosEmbutidos(args);
+    if (comando.nome === 'pwsh') return [...codigosEmbutidos(args), ...(args.at(-1) === '-' ? textoDoTubo(comando, vars) : [])];
     const linha = args.join(' ');
-    if (comando.nome === 'invoke-expression') return [linha];
+    if (comando.nome === 'invoke-expression') return [linha, ...textoDoTubo(comando, vars)];
     return comando.nome === 'cmd' ? [linha.replace(/^\/{1,2}[ck]\s+/i, '')] : [];
   });
 }
@@ -351,7 +357,7 @@ function riscoDeArquivo(comando, alvos, vars) {
 }
 
 function riscoDeExecucao(comando, baixou, vars) {
-  const interpreta = comando.nome === 'invoke-expression' || /\[(?:system\.management\.automation\.)?scriptblock\]::create$/.test(comando.nome);
+  const interpreta = comando.nome === 'invoke-expression' || SCRIPTBLOCK_RE.test(comando.nome);
   if (interpreta && (baixou.length || comando.els.some((e) => /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|DownloadString)\b/i.test(e.v)))) return 'executa código baixado';
   const arquivo = (p) => p.replace(/^.*[\\/]/, '').toLowerCase();
   const baixados = baixou.filter((b) => b !== comando).flatMap((b) => parametros(b).caminhos.flatMap((e) => caminhosDe(e, vars)))
