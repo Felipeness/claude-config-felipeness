@@ -4932,5 +4932,35 @@
 "ferramenta": "PowerShell",
 "comando": "Start-Process pwsh -Verb RunAs -WindowStyle Hidden -ArgumentList '-File','scripts/monta.ps1','-Recurse'",
 "esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -WindowStyle Hidden '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -WindowStyle Hidden -Verbose '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -WorkingDirectory 'C:\\repos' -WindowStyle Hidden '-NoProfile -Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -WindowStyle Hidden pwsh 'Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -WindowStyle Hidden '-File scripts/monta.ps1 -Recurse'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process code -WindowStyle Hidden 'C:\\repos\\x'",
+"esperado": 0
 }
 ]

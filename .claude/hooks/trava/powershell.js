@@ -120,15 +120,19 @@ function partesDoStartProcess(args, vars) {
   return partes;
 }
 
-// As linhas que o Start-Process pode executar: cada solto é um candidato a programa.
+// As linhas que o Start-Process pode executar. Um solto pode ser o programa, parte dos argumentos ou só o valor
+// de uma opção (-WindowStyle Hidden): cada um conta como programa, e os argumentos são lidos a partir de cada um.
 function codigosDoStartProcess(args, vars) {
   const { programas, argumentos, soltos } = partesDoStartProcess(args, vars);
-  const candidatos = [...programas, ...soltos, ...(programas.length || soltos.length ? [] : ['pwsh'])].slice(0, MAXIMO_DE_LEITURAS);
-  return candidatos.flatMap((programa, i) => {
-    const linha = [...argumentos, ...candidatos.slice(i + 1)].join(' ');
-    const podeSerPwsh = nomeDoPrograma(programa) === 'pwsh' || (programa.startsWith('$') && linha.startsWith('-'));
-    return podeSerPwsh ? codigosEmbutidos(palavrasDoWindows(linha)) : [`& '${programa.replace(/'/g, "''")}' ${linha}`];
-  });
+  const partes = programas.length || soltos.length ? [...programas, ...soltos] : ['pwsh'];
+  const linhas = partes.slice(0, MAXIMO_DE_LEITURAS).map((_, i) => [...argumentos, ...partes.slice(i + 1)].join(' '));
+  const temPwsh = partes.some((parte) => nomeDoPrograma(parte) === 'pwsh');
+  const temVariavel = partes.some((parte) => parte.startsWith('$'));
+  const doPwsh = linhas.filter((linha) => temPwsh || (temVariavel && linha.startsWith('-')));
+  return [
+    ...linhas.map((linha, i) => `& '${partes[i].replace(/'/g, "''")}' ${linha}`),
+    ...doPwsh.flatMap((linha) => codigosEmbutidos(palavrasDoWindows(linha))),
+  ];
 }
 
 // { comandos: [{ nome, els, solto, tubo, posicao }], vars: Map(nome -> [els]) }
