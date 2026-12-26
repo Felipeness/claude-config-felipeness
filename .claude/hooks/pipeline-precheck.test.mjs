@@ -1,5 +1,5 @@
 // node --test pipeline-precheck.test.mjs [ao lado do hook]
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -15,8 +15,11 @@ const PLANO_NOVO = 'casa/.claude/guidelines/ABC-1/2026-12-20-plano.md'
 const AUDITORIA_NOVA = 'casa/.claude/guidelines/ABC-1/2026-12-20-auditoria.md'
 const PLANO_ANTIGO = 'repo/docs/superpowers/plans/2026-12-20-export.md'
 
+const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'precheck-'))
+after(() => fs.rmSync(BASE, { recursive: true, force: true }))
+
 const cenario = (arquivos) => {
-  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'precheck-'))
+  const raiz = fs.mkdtempSync(path.join(BASE, 'caso-'))
   for (const [nome, texto] of Object.entries(arquivos)) {
     fs.mkdirSync(path.dirname(path.join(raiz, nome)), { recursive: true })
     fs.writeFileSync(path.join(raiz, nome), texto)

@@ -1,11 +1,13 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const HOOK = join(import.meta.dirname, 'fechamento.js');
+const PASTA = mkdtempSync(join(tmpdir(), 'fecha-'));
+after(() => rmSync(PASTA, { recursive: true, force: true }));
 const PR = 'https://github.com/dono/repo/pull/12';
 const pedido = { type: 'user', message: { content: 'faz ai' } };
 const uso = (id, name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
@@ -36,7 +38,7 @@ function cobrou({ status, stdout, stderr }) {
 }
 
 function roda(entradas, resposta, extra = {}) {
-  const transcript = join(mkdtempSync(join(tmpdir(), 'fecha-')), 't.jsonl');
+  const transcript = join(PASTA, 't.jsonl');
   writeFileSync(transcript, entradas.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const evento = { hook_event_name: 'Stop', transcript_path: transcript, last_assistant_message: resposta, background_tasks: [], ...extra };
   return spawnSync(process.execPath, [HOOK], { input: JSON.stringify(evento), encoding: 'utf8' });
