@@ -167,6 +167,8 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
     └── codigo.md             # Regras de codigo, carregadas ao abrir arquivo de codigo
 ```
 
+Fora do `.claude/`, a pasta [`experimental/`](experimental/README.md) guarda 12 skills em teste. Elas nao entram na instalacao: copie a que quiser usar.
+
 ---
 
 ## Instalacao
