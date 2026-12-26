@@ -5029,5 +5029,40 @@
 {
 "comando": "bash <<< 'rm -rf ~/projetos'",
 "esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'Remove-Item -Recurse -Force C:\\repos\\x' | pwsh",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'Remove-Item -Recurse -Force C:\\repos\\x' | pwsh -NoProfile",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "'Get-Date' | pwsh",
+"esperado": 0
+},
+{
+"comando": "printf '%s\\n' 'rm -rf ~/projetos' | bash",
+"esperado": 2
+},
+{
+"comando": "echo rm -rf ~/projetos | bash",
+"esperado": 2
+},
+{
+"comando": "echo \"rm -rf $HOME/projetos\" | sudo bash -s",
+"esperado": 2
+},
+{
+"comando": "echo 'ls -la' | bash",
+"esperado": 0
+},
+{
+"comando": "echo rm -rf ~/projetos | tee notas.txt",
+"esperado": 0
 }
 ]

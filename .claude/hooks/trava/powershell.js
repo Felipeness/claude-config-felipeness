@@ -63,7 +63,7 @@ function checaPowerShell(texto, cwd, checaTexto, nivel = 0) {
   if (nivel < 3) codigosInternos(lido).forEach((codigo) => checaPowerShell(codigo, cwd, checaTexto, nivel + 1));
 }
 
-// Texto que o tubo entrega: 'código' | iex, $codigo | pwsh -Command -
+// Texto que o tubo entrega: 'código' | iex, $codigo | pwsh
 const textoDoTubo = ({ tubo = [] }, vars) => tubo.flatMap((c) => c.els).filter((e) => e.citado || /^\$\w/.test(e.v)).flatMap((e) => caminhosDe(e, vars));
 
 // Código que o script manda outro programa executar: iex, scriptblock, powershell -Command, -EncodedCommand e cmd /c.
@@ -72,7 +72,7 @@ function codigosInternos({ comandos, vars }) {
     if (comando.nome === 'start-process') return codigosDoStartProcess(comando.args, vars);
     if (SCRIPTBLOCK_RE.test(comando.nome)) return (comando.els[1]?.grupo || []).flatMap((c) => c.els).flatMap((e) => caminhosDe(e, vars));
     const args = (comando.args || []).filter((e) => !e.grupo).flatMap((e) => caminhosDe(e, vars));
-    if (comando.nome === 'pwsh') return [...codigosEmbutidos(args), ...(args.at(-1) === '-' ? textoDoTubo(comando, vars) : [])];
+    if (comando.nome === 'pwsh') return [...codigosEmbutidos(args), ...textoDoTubo(comando, vars)];
     const linha = args.join(' ');
     if (comando.nome === 'invoke-expression') return [linha, ...textoDoTubo(comando, vars)];
     return comando.nome === 'cmd' ? [linha.replace(/^\/{1,2}[ck]\s+/i, '')] : [];

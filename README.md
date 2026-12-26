@@ -11,7 +11,7 @@
 ## Novidades (Dezembro 2026)
 
 - **Fluxo `guidelines` refeito** — do pedido a PR aberta, sem spec antes do codigo, inclusive em tarefa pequena. O que decide se ele para e o estrago (reverter o commit conserta tudo?), nao o assunto. Medido contra o pedido puro e contra o fluxo com spec: [docs/sdd-vs-guideline.md](docs/sdd-vs-guideline.md).
-- **Trava de comandos reescrita** — `hooks/trava-comandos.js` le o comando como o shell leria, com aspas, variavel e `&&`, em vez de procurar texto. Nos 1.199 comandos de teste (`hooks/trava/casos.json`), a anterior deixava passar 517 perigosos e barrava 91 inocentes. Esta acerta todos.
+- **Trava de comandos reescrita** — `hooks/trava-comandos.js` le o comando como o shell leria, com aspas, variavel e `&&`, em vez de procurar texto. Nos 1.207 comandos de teste (`hooks/trava/casos.json`), a anterior deixava passar 519 perigosos e barrava 92 inocentes. Esta acerta todos.
 - **Copia antes do estrago** — `hooks/rede-git.js` guarda o que nao foi commitado em `refs/resgate/` antes de `reset`, `clean`, `checkout` e `rm`.
 - **Check do repositorio antes de encerrar** — `hooks/stop-check.js` roda o comando que voce escolheu em `~/.claude/checks.json`, e o gate de PR roda o completo.
 - **CI vigiado** — `hooks/vigia-ci.js` acompanha o CI depois do push e avisa se ficar vermelho. `hooks/merge-verde.js` so deixa passar merge com tudo verde.
@@ -136,7 +136,7 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 │   └── verificar-entrega-rust/   # Modulo Rust: MSRV, unwrap em producao, bloqueio em async
 ├── hooks/                      # Git/CLI hooks (Node-based for Windows-safe spawn)
 │   ├── trava-comandos.js        # Barra comando destrutivo, segredo na tela e commit fora do padrao
-│   ├── trava/                   # Leitor de shell, regras e 1.199 casos de teste
+│   ├── trava/                   # Leitor de shell, regras e 1.207 casos de teste
 │   ├── rede-git.js              # Copia do trabalho nao commitado antes do estrago
 │   ├── pre-pr-gate.js           # PR so abre com titulo, corpo e check verdes
 │   ├── merge-verde.js           # Merge so com CI verde
