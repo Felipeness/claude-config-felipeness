@@ -1,11 +1,12 @@
 ---
 name: verificar-entrega-rust
-description: Módulo Rust do gate verificar-entrega. Checa rust-version (MSRV), rust-toolchain ou imagem do Dockerfile contra a sintaxe do diff, #[ignore] e sleep em teste, dbg!/todo!/println! esquecidos, e desenho de Rust (unwrap em produção, static mut, unsafe, Result descartado, bloqueio dentro de async, HTTP sem timeout, await em laço). Não se chama sozinho; use a skill verificar-entrega, que roteia para este módulo quando o diff tem .rs. Leia quando um achado de Rust precisar de explicação ou quando for criar ou ajustar uma regra de Rust.
+description: Regras de Rust do verificar-entrega: MSRV, #[ignore], dbg! e todo! esquecidos, unwrap em produção, static mut, bloqueio dentro de async. Leia quando um achado de Rust precisar de explicação ou ao criar regra nova.
+disable-model-invocation: true
 ---
 
 # Verificar entrega: Rust
 
-Módulo carregado pelo roteador `verificar-entrega`. Boas práticas da linguagem, com o porquê de cada regra, estão na skill `rust`. Rodar o gate é sempre pelo roteador:
+O `verificar-entrega` carrega estas regras sozinho quando o diff tem a linguagem. Boas práticas estão na skill `rust`. Para rodar:
 
 ```bash
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh [base]
@@ -67,7 +68,6 @@ a contagem de chaves não errar.
 
 ## Regra nova
 
-1. Verificação no `scripts/modulo.sh`; desenho no `scripts/desenho_rust.py`.
-2. Defeito em `verificar-entrega/scripts/bateria/fixture_outras.sh` (bloco `rust`) e frase
-   esperada no bloco `rust` do `rodar.sh`, junto com um caso negativo.
-3. `bash ~/.claude/skills/verificar-entrega/scripts/bateria/rodar.sh rust`
+1. Versão, teste, config ou sobra: na tabela da linguagem, no `verificar-entrega/scripts/check.py`. Desenho: uma função `regra(arq, achados)` no `scripts/desenho_rust.py`, posta na lista `REGRAS`.
+2. Um caso que acusa e um que cala no `test_check.py`. Se for defeito comum da linguagem, ponha também no `bateria/fixture_outras.sh` com a frase esperada no `rodar.sh`.
+3. Rode os dois, na pasta `verificar-entrega/scripts`: `python test_check.py` e `bash bateria/rodar.sh rust`.

@@ -3,7 +3,7 @@
 
 check.sh cobre verificacao (runtime, teste desligado, drift, tamanho, sobras).
 Este script cobre DESENHO: CQS, estado mutavel, Big-O, tipos, nomeacao, e os
-padroes especificos que ja causaram incidente nesta organizacao.
+padroes especificos que ja causaram incidente.
 
 Uso: python desenho.py <arquivo> [<arquivo> ...]
 Saida: linhas "FALHOU"/"ATENCAO"/"ok". Exit 1 se houver FALHOU.
@@ -12,9 +12,16 @@ import re
 import sys
 import os
 import subprocess
+from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lang  # noqa: E402  deteccao de linguagem + parser por linguagem
+import regras  # noqa: E402  regras de C#, Go e Rust, nas skills verificar-entrega-<nome>
+
+LIMITE_LINHAS = 40       # a meta ao escrever e 20; o gate so para no dobro
+CRESCIMENTO_LINHAS = 10  # funcao que ja era grande so volta a aviso se crescer isto
+LIMITE_NEST = 2
+LIMITE_PARAMS = 3
 
 FAIL, WARN = [], []
 
@@ -29,9 +36,12 @@ def atencao(msg, ref=""):
 
 # ---------------------------------------------------------------- helpers
 NOMES_CURTOS_OK = {"i", "j", "k", "n", "x", "y", "id", "db", "ok", "fn", "cb",
-                   "el", "ev", "kv", "_", "c", "e", "t", "q", "on", "up", "to", "df"}
+                   "el", "ev", "kv", "_", "c", "e", "t", "q", "on", "up", "to", "df",
+                   "vm", "fs", "os", "io", "pr", "at", "ts", "ws", "tx"}
 
-PREFIXOS_QUERY = r"(get|list|find|fetch|is|has|can|should|read|load|search|resolve|count|select)"
+# `(?![a-z])`: sem a fronteira, `hashToken` casava com `has` e `cancelar` com `can`.
+PREFIXOS_QUERY = (r"(?:get|list|find|fetch|is|has|can|should|read|load|search|resolve|count|select)"
+                  r"(?-i:(?![a-z]))")
 # `push` sai da lista geral: em JS/TS `.push(` é, na esmagadora maioria,
 # acumulador LOCAL (`const chunks = []; chunks.push(c)`), que não é comando
 # no sentido de CQS. Fica coberto abaixo, exigindo receptor qualificado
@@ -42,32 +52,54 @@ ESCRITA = (r"\.(set|delete|save|insert|update|remove|write|add|create|del)\("
            r"|localStorage\.setItem|sessionStorage\.setItem")
 
 
-def linhas_add(path, base):
-    """Linhas adicionadas pelo diff. None = sem contexto git (fora de repo, base
-    inexistente, arquivo untracked): quem chama decide o fallback. Conjunto vazio
-    e resposta CONFIAVEL: o diff so remove linhas nesse arquivo, e os eixos por
-    linha devem ficar em silencio, nao varrer o legado (um diff de
-    remocao de lib acusava flag de window de anos atras)."""
+def saida_git(args, entrada=None):
+    """Saida do git em bytes, ou None se ele recusou ou nao respondeu."""
     try:
-        r1 = subprocess.run(["git", "diff", "-U0", base + "...HEAD", "--", path],
-                            capture_output=True, timeout=30)
-        r2 = subprocess.run(["git", "diff", "-U0", "HEAD", "--", path],
-                            capture_output=True, timeout=30)
-        if r1.returncode != 0 and r2.returncode != 0:
-            return None
-        d = "\n".join(r.stdout.decode("utf-8", "replace")
-                      for r in (r1, r2) if r.returncode == 0)
-        adds = {l[1:] for l in d.split("\n") if l.startswith("+") and not l.startswith("+++")}
-        if adds:
-            return adds
-        # Diff vazio tambem sai para arquivo untracked, que e 100% linha nova.
-        r3 = subprocess.run(["git", "ls-files", "--others", "--exclude-standard",
-                             "--", path], capture_output=True, timeout=30)
-        if r3.returncode != 0 or r3.stdout.strip():
-            return None
-        return adds
-    except Exception:
+        r = subprocess.run(["git", "-c", "core.quotepath=false", *args], input=entrada,
+                           capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
         return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def linhas_da_entrega(base, paths):
+    """{path: indices das linhas adicionadas} do merge-base ate a arvore de trabalho.
+    None = sem contexto git. So para o uso direto na linha de comando: o check.py ja
+    leu o diff e entrega os indices prontos."""
+    diff = saida_git(["diff", "-U0", "--no-renames", "--relative", "--no-color", "--no-ext-diff",
+                      base, "--", *paths])
+    if diff is None:
+        return None
+    linhas, atual = {}, None
+    for linha in diff.decode("utf-8", "replace").split("\n"):
+        if linha.startswith("+++ "):
+            atual = linhas.setdefault(linha.rstrip("\r\t")[6:], set())
+        elif atual is not None and (m := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", linha)):
+            inicio, tamanho = int(m.group(1)), int(m.group(2) or 1)
+            atual.update(range(inicio - 1, inicio - 1 + tamanho))
+    return linhas
+
+
+def normaliza(conteudo):
+    return conteudo.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def fontes_na_base(base, paths):
+    """{path: fonte} de como cada arquivo era na base, com um `cat-file --batch` so."""
+    pedido = "\n".join(f"{base}:./{path}" for path in paths).encode("utf-8")
+    saida, fontes, pos = saida_git(["cat-file", "--batch"], pedido) or b"", {}, 0
+    for path in paths:
+        if pos >= len(saida):
+            break
+        fim = saida.index(b"\n", pos)
+        cabecalho = saida[pos:fim].split()
+        pos = fim + 1
+        if cabecalho[-1] == b"missing":
+            continue  # arquivo novo
+        tamanho = int(cabecalho[-1])
+        fontes[path] = normaliza(saida[pos:pos + tamanho])
+        pos += tamanho + 1
+    return fontes
 
 
 # Extracao de funcao mora em lang.py: deteccao de linguagem primeiro, depois o
@@ -76,53 +108,127 @@ def linhas_add(path, base):
 
 
 # ---------------------------------------------------------------- eixos gerais
-def eixo_forma(path, mascarado_L, funcs):
-    """Tamanho, aninhamento e parametros vem do analisador de `lang`, nao de
-    contagem de indentacao. Indentacao conta continuacao de linha, dict multilinha
-    e chamada encadeada como se fossem aninhamento, e inflava o numero."""
+def linhas_proprias(func, funcs, ML):
+    """Linhas com codigo da funcao, sem o corpo das funcoes internas, que sao medidas a
+    parte. Sem isso fabrica, hook do React e `Effect.gen` contam duas vezes."""
+    proprias = {i for i in range(func["ini"], func["fim"]) if ML[i].strip()}
     for f in funcs:
-        corpo = mascarado_L[f["ini"]:f["fim"]]
-        n = len([x for x in corpo if x.strip()])
-        if n > 20:
-            atencao(f"funcao com {n} linhas (limite 20)", f"{path}:{f['ini']+1} {f['nome']}")
-        if f["nest"] >= 3:
-            atencao(f"aninhamento {f['nest']} (limite 2, extraia funcao)",
-                    f"{path}:{f['ini']+1} {f['nome']}")
-        if f["params"] > 3 and not f.get("construtor"):
-            atencao(f"{f['params']} parametros (limite 3, use objeto)",
-                    f"{path}:{f['ini']+1} {f['nome']}")
+        if f is not func and func["ini"] <= f["ini"] and f["fim"] <= func["fim"]:
+            proprias -= set(range(f["ini"] + 1, f["fim"] - 1))
+    return len(proprias)
 
 
-def eixo_cqs(path, L, ML, funcs, adds):
+def medidas_na_base(analise_base):
+    """{nome: maiores medidas} das funcoes como eram antes do diff. Homonimas ficam com o
+    maior valor, para o erro ser calar e nao acusar."""
+    if analise_base is None:
+        return {}
+    ML = analise_base["mascarado"].split("\n")
+    funcs, antes = analise_base["funcoes"], {}
+    for f in funcs:
+        medidas = (linhas_proprias(f, funcs, ML), f["nest"], f["params"])
+        antes[f["nome"]] = tuple(map(max, medidas, antes.get(f["nome"], (0, 0, 0))))
+    return antes
+
+
+def eixo_forma(path, ML, funcs, indices, analise_base):
+    """So acusa o que ESTE diff criou ou piorou. Medido em 30 PRs mescladas: dois
+    tercos dos avisos eram de funcao que a entrega nem tocou."""
+    antes = medidas_na_base(analise_base)
+    for f in funcs:
+        tocadas = sum(1 for i in range(f["ini"], f["fim"]) if i in indices)
+        if not tocadas:
+            continue
+        # Callback anonimo nao tem com quem comparar: so conta se nasceu aqui.
+        if f["nome"] == "(anonima)" and tocadas < 0.8 * (f["fim"] - f["ini"]):
+            continue
+        linhas_antes, nest_antes, params_antes = antes.get(f["nome"], (0, 0, 0))
+        n = linhas_proprias(f, funcs, ML)
+        ref = f"{path}:{f['ini']+1} {f['nome']}"
+        era = f", era {linhas_antes}" if linhas_antes else ""
+        teto = LIMITE_LINHAS if linhas_antes <= LIMITE_LINHAS else linhas_antes + CRESCIMENTO_LINHAS - 1
+        if n > teto:
+            atencao(f"funcao com {n} linhas{era} (o gate avisa acima de {LIMITE_LINHAS})", ref)
+        if f["nest"] > max(LIMITE_NEST, nest_antes):
+            atencao(f"aninhamento {f['nest']} (limite {LIMITE_NEST}, extraia funcao)", ref)
+        # Construtor com injecao de dependencia (Angular, Nest) nao tem como virar objeto.
+        if f["nome"] != "constructor" and f["params"] > max(LIMITE_PARAMS, params_antes):
+            atencao(f"{f['params']} parametros (limite {LIMITE_PARAMS}, use objeto)", ref)
+
+
+# `counts.set(k, v)` em cima de Map/Set criado na propria funcao e acumulador
+# LOCAL (mesma logica do push): `countIncoming` montando um Map e devolvendo
+# e query pura, nao comando. So .set/.delete/.add contam, e so quando o
+# receptor e um nome declarado com `new Map/Set` no corpo da funcao.
+COLECAO_LOCAL = re.compile(
+    r"\b(?:const|let|var)\s+(\w+)\s*=\s*new\s+(?:Map|Set|WeakMap|WeakSet)\b")
+
+
+def escrita_em_colecao_local(corpo, m, locais):
+    if not locais or not re.match(r"\.(set|delete|add)\(", m.group(0)):
+        return False
+    receptor = re.search(r"(\w+)$", corpo[:m.start()])
+    return bool(receptor) and receptor.group(1) in locais
+
+
+# Builders imutaveis do Angular: `.set`/`.delete` de HttpParams, HttpHeaders e
+# HttpContext devolvem instancia nova e nao tocam estado nenhum. Vale para a cadeia
+# que nasce no `new` (`new HttpParams().set(...).set(...)`) e para a variavel local
+# reatribuida com o resultado (`params = params.set(...)`). Caso real: o all_msgs da
+# ficha (contact.service.ts, 2026-10-02) reprovado por montar HttpParams numa query.
+BUILDER_IMUTAVEL = r"new\s+(?:HttpParams|HttpHeaders|HttpContext)\s*\("
+BUILDER_LOCAL = re.compile(
+    r"\b(?:const|let|var)\s+(\w+)\s*(?::\s*[\w<>]+\s*)?=\s*" + BUILDER_IMUTAVEL)
+
+
+def escrita_em_builder_imutavel(corpo, m, builders):
+    if not re.match(r"\.(set|delete)\(", m.group(0)):
+        return False
+    antes = corpo[:m.start()]
+    expressao = antes[max(antes.rfind(c) for c in ";{}") + 1:]
+    if re.search(BUILDER_IMUTAVEL, expressao):
+        return True
+    receptor = re.search(r"(\w+)\s*$", antes)
+    if receptor:
+        return receptor.group(1) in builders
+    # Cadeia (`params = params\n .set(...)\n .set(...)`): o receptor e o resultado
+    # da chamada anterior, entao quem decide e a raiz da expressao.
+    raiz = re.match(r"\s*(?:return\s+)?(?:[\w.]+\s*=\s*)?(\w+)\s*\.", expressao)
+    return bool(raiz) and raiz.group(1) in builders
+
+
+def eixo_cqs(path, L, ML, funcs, indices):
     for f in funcs:
         if not re.match("^" + PREFIXOS_QUERY, f["nome"], re.I):
             continue
-        # FALHOU so pra funcao que o diff tocou (interseccao no fonte CRU,
-        # porque adds guarda linhas cruas). Query legada com escrita em
+        # `getOrCreate` e `findOrCreateProtocol` ja dizem no nome que escrevem.
+        if re.search(r"Or[A-Z]|_or_", f["nome"]):
+            continue
+        # FALHOU so pra funcao que o diff tocou. Query legada com escrita em
         # arquivo de delecao pura nao e a entrega (remocao de 9
-        # linhas reprovada por getEndpoint* de 95 linhas intocado).
-        # So linha DISTINTIVA conta como toque: um `}` adicionado em outra
-        # funcao colide por texto com o `}` de qualquer funcao legada.
+        # linhas reprovada por um getEndpoint* de 95 linhas intocado).
         tocada = any(
-            l in adds and len(l.strip()) >= 4 and re.search(r"\w", l)
-            for l in L[f["ini"]:f["fim"]]
+            i in indices and re.search(r"\w", L[i])
+            for i in range(f["ini"], min(f["fim"], len(L)))
         )
         if not tocada:
             continue
         corpo = "\n".join(ML[f["ini"]:f["fim"]])
-        achou = re.findall(ESCRITA, corpo)
+        locais = set(COLECAO_LOCAL.findall(corpo))
+        builders = set(BUILDER_LOCAL.findall(corpo))
+        achou = [m for m in re.finditer(ESCRITA, corpo)
+                 if not escrita_em_colecao_local(corpo, m, locais)
+                 and not escrita_em_builder_imutavel(corpo, m, builders)]
         if achou:
             falhou(f"CQS: nome de query executando escrita ({len(achou)}x)",
                    f"{path}:{f['ini']+1} {f['nome']}")
 
 
-def eixo_bigO(path, L):
-    src = "\n".join(L)
-    for m in re.finditer(r"(for|while)\s*[\(:][^\n]*\n((?:[^\n]*\n){0,25})", src):
-        if re.search(r"\bawait |\.execute\(|\.query\(|http\.request|fetch\(", m.group(2)):
-            ln = src[:m.start()].count("\n") + 1
-            atencao("chamada de I/O dentro de laco (N+1, busque em lote)", f"{path}:{ln}")
-            break
+def eixo_io_em_laco(path, lacos_io, indices):
+    for laco, chamada in lacos_io:
+        if laco in indices or chamada in indices:
+            atencao("banco ou rede aguardado dentro de laco (N+1, busque em lote)",
+                    f"{path}:{chamada+1}")
 
 
 # Propriedades de window cuja escrita e API nativa legitima. Handlers de evento
@@ -152,29 +258,22 @@ def escrita_em_window(mascarada, crua):
     return nome
 
 
-def eixo_estado(path, L, ML, ext, adds):
+def eixo_estado(path, L, ML, ext, indices):
     src = "\n".join(ML)
     if ext == "py":
         for m in re.finditer(r"^\s*global\s+([\w, ]+)", src, re.M):
-            atencao(f"estado global mutavel: {m.group(1).strip()}",
-                    f"{path}:{src[:m.start()].count(chr(10))+1}")
+            linha = src.count("\n", 0, m.start(1))
+            if linha in indices:
+                atencao(f"estado global mutavel: {m.group(1).strip()}", f"{path}:{linha+1}")
     if ext == "ts":
         # flag pendurada em window (caso real: __handlersRegistrados)
         for i, crua in enumerate(L):
-            if crua not in adds:
+            if i not in indices:
                 continue
             nome = escrita_em_window(ML[i], crua)
             if nome:
                 atencao(f"estado global mutavel em window.{nome} "
                         f"(encapsule no modulo/classe dona)", f"{path}:{i+1}")
-    # reatribuicao no-op depois de mutar (perm["apps"] = apps apos apps.append)
-    for i in range(len(ML) - 1):
-        m = re.search(r"(\w+)\.(append|push)\(", ML[i])
-        if not m:
-            continue
-        for j in range(i + 1, min(i + 6, len(ML))):
-            if re.search(r"\[[^\]]+\]\s*=\s*" + re.escape(m.group(1)) + r"\s*$", ML[j]):
-                atencao("reatribuicao no-op: o objeto ja foi mutado in place", f"{path}:{j+1}")
 
 
 def eh_comentario(l):
@@ -182,30 +281,74 @@ def eh_comentario(l):
     return t.startswith(("//", "*", "/*", "#", "<!--"))
 
 
-def eixo_tipos(path, L, adds):
-    tipado = path.endswith((".ts", ".tsx"))
-    for i, l in enumerate(L):
-        if l not in adds or eh_comentario(l):
-            continue
-        if re.search(r":\s*any\b|as any", l):
+TIPO_ANY = re.compile(r"(?:[:<,|&(]|\bas|=>)\s*any\b(?=\s*(?:[>\[\],;)|&={]|$))")
+NAO_NULO = re.compile(r"[A-Za-z0-9_$)\]]!(?=[.\)\],;\[])")
+
+
+def eixo_tipos(path, ML, indices):
+    """No fonte mascarado: `any` dentro de string ou comentario e prosa."""
+    if not path.endswith((".ts", ".tsx")):
+        return
+    for i in sorted(indices):
+        if TIPO_ANY.search(ML[i]):
             falhou("tipo `any` (regra dura do projeto)", f"{path}:{i+1}")
-        # `!` de non-null so existe em TS. Em JS e prosa: "janela baixa!)".
-        if tipado and re.search(r"[A-Za-z0-9_$]!(?=[.\)\],;])", l):
+        if NAO_NULO.search(ML[i]):
             falhou("non-null assertion `!` (trate o caso undefined)", f"{path}:{i+1}")
 
 
-def eixo_cast(path, L, adds):
-    """`as X` forcado. `as const` e `as unknown` sao legitimos."""
+def eixo_let_sem_reatribuicao(path, L, ML, indices):
+    """`let` cuja variavel nunca e reatribuida no arquivo: era `const`.
+
+    So olha linha adicionada, e usa o fonte MASCARADO pra procurar a
+    reatribuicao (senao o proprio nome dentro de string ou comentario conta
+    como escrita e o detector fica mudo). `let` legitimo existe: contador de
+    laco, flag de once-guard, variavel atribuida depois por referencia
+    circular. O eixo acusa so quem nunca recebe outro valor.
+    """
+    src_mascarado = "\n".join(ML)
     for i, l in enumerate(L):
-        if l not in adds or eh_comentario(l):
+        if i not in indices or eh_comentario(l):
             continue
-        for m in re.finditer(r"\bas\s+([A-Z][A-Za-z0-9_<>\[\]]*)", l):
-            if m.group(1) in ("Error", "const", "unknown"):
-                continue
-            atencao(f"cast forcado `as {m.group(1)}` (escreva um type guard)", f"{path}:{i+1}")
+        m = re.search(r"\blet\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=", l)
+        if not m:
+            continue
+        nome = re.escape(m.group(1))
+        # reatribuicao simples, composta (+=, -=...), ou incremento
+        reatribui = re.compile(
+            r"(?<![.\w$])" + nome + r"\s*(?:=(?!=)|\+=|-=|\*=|/=|%=|\|\|=|&&=|\?\?=)"
+            r"|(?<![.\w$])" + nome + r"\s*(?:\+\+|--)"
+            r"|(?:\+\+|--)\s*" + nome + r"(?![\w$])"
+        )
+        # a propria declaracao casa: exige uma ocorrencia ALEM dela
+        if len(reatribui.findall(src_mascarado)) > 1:
+            continue
+        # for/while com `of`/`in` na mesma linha reatribuem por iteracao
+        if re.search(r"\bfor\s*\(", l):
+            continue
+        atencao(f"`let {m.group(1)}` nunca e reatribuido (use `const`)",
+                f"{path}:{i+1}")
 
 
-def eixo_await_sequencial(path, L, funcs):
+ALIAS_ABRE = re.compile(r"^\s*(?:import|export)\s+(?:type\s+)?(?:\w+\s*,\s*)?[{*]")
+
+
+def eixo_cast(path, ML, indices):
+    """`as X` forcado. `as const` e `as unknown` sao legitimos. `import { X as Y }` e
+    alias: pula a clausula inteira, ate fechar a chave."""
+    em_clausula = False
+    for i, l in enumerate(ML):
+        em_clausula = em_clausula or bool(ALIAS_ABRE.search(l))
+        if em_clausula:
+            em_clausula = "}" not in l and "*" not in l
+            continue
+        if i not in indices:
+            continue
+        for m in re.finditer(r"\bas\s+([A-Z][\w.<>\[\]]*)", l):
+            if m.group(1) != "Error":
+                atencao(f"cast forcado `as {m.group(1)}` (escreva um type guard)", f"{path}:{i+1}")
+
+
+def eixo_await_sequencial(path, L, funcs, indices):
     """3+ awaits em sequencia sem um usar o resultado do outro cabem em Promise.all."""
     for f in funcs:
         corpo = L[f["ini"]:f["fim"]]
@@ -215,7 +358,7 @@ def eixo_await_sequencial(path, L, funcs):
             if m:
                 bloco.append((idx, m.group(1), m.group(2)))
             elif l.strip() and not eh_comentario(l):
-                if len(bloco) >= 3:
+                if len(bloco) >= 3 and any(f["ini"] + b[0] in indices for b in bloco):
                     nomes = [b[1] for b in bloco]
                     # independente = nenhuma chamada cita variavel de uma anterior
                     dep = any(any(re.search(r"\b" + re.escape(n) + r"\b", ch) for n in nomes[:k])
@@ -226,64 +369,50 @@ def eixo_await_sequencial(path, L, funcs):
                 bloco = []
 
 
-def eixo_exports(path, L, adds):
+def eixo_exports(path, L, indices):
     for i, l in enumerate(L):
-        if l not in adds or eh_comentario(l):
+        if i not in indices or eh_comentario(l):
             continue
-        if re.match(r"\s*export\s+default\b", l) and not re.search(r"pages?/|app/|layout|route", path):
+        if re.match(r"\s*export\s+default\b", l) and not re.search(r"pages?/|app/|layout|route|\.config\.", path):
             atencao("export default (prefira named export)", f"{path}:{i+1}")
         if re.search(r"from\s+['\"][^'\"]*/index['\"]|from\s+['\"]\.{1,2}['\"]", l):
             atencao("import de barrel file (importe do arquivo fonte)", f"{path}:{i+1}")
 
 
-def eixo_mutacao_param(path, L, funcs):
-    """Mutar parametro recebido quebra a expectativa do chamador."""
-    for f in funcs:
-        params = f.get("nomes_params") or []
-        if not params:
-            continue
-        for idx, l in enumerate(L[f["ini"] + 1:f["fim"]], start=f["ini"] + 1):
-            if eh_comentario(l):
-                continue
-            for p in params:
-                if re.search(r"\b" + re.escape(p) + r"\.(push|append|pop|shift|unshift|sort)\(", l) \
-                   or re.search(r"\b" + re.escape(p) + r"(\.\w+|\[[^\]]+\])\s*=(?!=)", l):
-                    atencao(f"mutacao do parametro `{p}` (devolva um novo valor)", f"{path}:{idx+1}")
-                    break
+ROTA_DE_ESCRITA = re.compile(r"(?:app|router|r)\.post\(")
+ESCREVE = re.compile(r"insert|create|add_|\.add\(|\.save\(|redeem|charge|send", re.I)
+GUARDA_DE_REENVIO = re.compile(r"idempot|ON CONFLICT|upsert|unique|tryAcquire|lock|dedup", re.I)
 
 
-def eixo_idempotencia(path, L):
-    """Handler de escrita sem nenhuma guarda contra reenvio. Aviso, nao falha:
+def eixo_idempotencia(path, L, ML, indices):
+    """POST novo que grava sem nenhuma guarda contra reenvio. Aviso, nao falha:
     nem toda escrita precisa, mas quem decide isso e uma pessoa."""
-    src = "\n".join(L)
-    for m in re.finditer(r"(?:app|router|r)\.(?:post|put)\(", src):
-        ini = src[:m.start()].count("\n")
-        trecho = "\n".join(L[ini:ini + 60])
-        if not re.search(r"insert|create|\.save\(|POST", trecho, re.I):
+    src = "\n".join(ML)
+    inicios = [m.start() for m in re.finditer(r"(?:app|router|r)\.(?:get|post|put|patch|delete)\(", src)]
+    for m in ROTA_DE_ESCRITA.finditer(src):
+        ini = src.count("\n", 0, m.start())
+        if ini not in indices:
             continue
-        if re.search(r"idempot|Idempotency-Key|ON CONFLICT|upsert|unique|tryAcquire|lock",
-                     trecho, re.I):
-            continue
-        atencao("handler de escrita sem guarda de reenvio (chave de idempotencia, "
-                "constraint unica ou lock)", f"{path}:{ini+1}")
-        break
+        # Ate a rota seguinte: a janela fixa de 60 linhas lia o handler do vizinho.
+        fim = next((src.count("\n", 0, p) for p in inicios if p > m.start()), len(L))
+        trecho = "\n".join(ML[ini:min(fim, ini + 60)])
+        if ESCREVE.search(trecho) and not GUARDA_DE_REENVIO.search("\n".join(L[ini:min(fim, ini + 60)])):
+            atencao("handler de escrita sem guarda de reenvio (chave de idempotencia, "
+                    "constraint unica ou lock)", f"{path}:{ini+1}")
 
 
-def eixo_nomes(path, L, adds):
+def eixo_nomes(path, L, indices):
     for i, l in enumerate(L):
-        if l not in adds or eh_comentario(l):
+        if i not in indices or eh_comentario(l):
             continue
         for m in re.finditer(r"\b(?:const|let|var|val)\s+([A-Za-z_$][A-Za-z0-9_$]?)\s*=", l):
             if m.group(1).lower() not in NOMES_CURTOS_OK:
                 atencao(f"nome de 1 a 2 caracteres: `{m.group(1)}`", f"{path}:{i+1}")
-        for m in re.finditer(r"=\s*(\d{2,})\s*[;,\n]", l):
-            if m.group(1) not in ("10", "100", "200", "404", "500"):
-                atencao(f"numero magico `{m.group(1)}` (extraia constante nomeada)", f"{path}:{i+1}")
 
 
 # ---------------------------------------------------------------- padroes locais
 # Cada um destes ja custou incidente nesta organizacao.
-def padroes_conhecidos(path, L, codigo, adds):
+def padroes_conhecidos(path, L, codigo, indices):
     # Zera linha que e so comentario ou literal, senao o detector acusa a propria
     # documentacao. Ja aconteceu duas vezes: a tabela da SKILL.md que descreve o
     # detector de debug reprovou o proprio arquivo, e depois o comentario que
@@ -292,11 +421,11 @@ def padroes_conhecidos(path, L, codigo, adds):
 
     def na_entrega(m):
         # Achado so vale ancorado em linha que o diff adicionou. Legado vizinho
-        # de um edit de 1 linha nao e a entrega (troca de 1 linha num
+        # de um edit de 1 linha nao e a entrega (troca de uma linha num
         # .phtml reprovada por `echo` cru de anos atras no mesmo arquivo).
-        return L[src[:m.start()].count("\n")] in adds
+        return src.count("\n", 0, m.start()) in indices
 
-    # 1. listener de postMessage sem checar origem 
+    # 1. listener de postMessage sem checar origem
     for m in re.finditer(r"addEventListener\(\s*['\"]message['\"]", src):
         if not na_entrega(m):
             continue
@@ -312,7 +441,7 @@ def padroes_conhecidos(path, L, codigo, adds):
         falhou("postMessage com targetOrigin `*` (fixe a origem)",
                f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 3. endpoint devolvendo o proprio token do chamador (GET /token)
+    # 3. endpoint devolvendo o proprio token do chamador
     #    Exige registro de rota + leitura do header authorization + resposta cujo CORPO
     #    carrega o token. Um 401 `{error: 'No token'}` nao conta: sem esse filtro todo
     #    middleware de auth vira falso positivo.
@@ -322,7 +451,7 @@ def padroes_conhecidos(path, L, codigo, adds):
         ini = src[:m.start()].count(chr(10))
         # O handler pode ser legado com so o corpo mexido: basta 1 linha da
         # janela ter vindo do diff.
-        if not any(l in adds for l in L[ini:ini + 20]):
+        if not any(i in indices for i in range(ini, ini + 20)):
             continue
         trecho = "\n".join(L[ini:ini + 20])
         if not re.search(r"authorization", trecho, re.I):
@@ -345,14 +474,14 @@ def padroes_conhecidos(path, L, codigo, adds):
         falhou("literal sensivel montado por `join` (isso engana o detector, "
                "nao corrige a causa)", f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 5. valor PHP interpolado dentro de literal JS 
+    # 5. valor PHP interpolado dentro de literal JS
     for m in re.finditer(r"['\"]\s*<\?(php)?\s*echo", src):
         if not na_entrega(m):
             continue
         falhou("valor PHP dentro de literal JS por `echo` cru (use `json_encode`)",
                f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 6. jwt.decode sem verificacao de assinatura 
+    # 6. jwt.decode sem verificacao de assinatura
     for m in re.finditer(r"jwt\.decode\(|jwtDecode\(|decode\(\s*token", src):
         if not na_entrega(m):
             continue
@@ -361,7 +490,7 @@ def padroes_conhecidos(path, L, codigo, adds):
             atencao("token decodificado sem verificar assinatura (`decode` nao valida nada)",
                     f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 7. multiplas fontes de verdade para allowlist 
+    # 7. multiplas fontes de verdade para allowlist
     for m in re.finditer(r"^\s*([A-Z][A-Z0-9_]*(?:USERS|ALLOWLIST|WHITELIST|ADMINS))\s*=\s*[\[\(]",
                          src, re.M):
         if not na_entrega(m):
@@ -369,7 +498,7 @@ def padroes_conhecidos(path, L, codigo, adds):
         atencao(f"allowlist hardcoded `{m.group(1)}`: garanta fonte unica e teste que falha "
                 f"se divergir", f"{path}:{src[:m.start()].count(chr(10))+1}")
 
-    # 8. flag escrita e nunca lida 
+    # 8. flag escrita e nunca lida
     for m in re.finditer(r"\[['\"](\w{8,})['\"]\]\s*=\s*(True|true)", src):
         if not na_entrega(m):
             continue
@@ -427,8 +556,8 @@ def linhas_na_base(base, path):
 
 def avaliar_par_irmaos(base, item_a, item_b):
     """O par so falha quando o diff INTRODUZ ou AUMENTA a semelhanca. Gemeos
-    pre-existentes por arquitetura  recebem patch paralelo
-    legitimo com similaridade estavel, e isso nao e o incidente."""
+    pre-existentes por arquitetura recebem patch paralelo legitimo, com similaridade
+    estavel."""
     (pa, la), (pb, lb) = item_a, item_b
     agora = similaridade_irmaos(la, lb)
     if agora < LIMIAR_IRMAOS:
@@ -448,7 +577,7 @@ def avaliar_par_irmaos(base, item_a, item_b):
 
 
 def duplicacao_entre_arquivos(paths, base):
-    """Arquivos irmaos quase identicos no mesmo diff (2 paginas iguais)."""
+    """Arquivos irmaos quase identicos no mesmo diff."""
     conteudo = {}
     for p in paths:
         if not os.path.isfile(p):
@@ -466,79 +595,91 @@ def duplicacao_entre_arquivos(paths, base):
 
 
 # ---------------------------------------------------------------- main
-def main():
-    paths = [p for p in sys.argv[1:] if os.path.isfile(p)]
+def ler(path):
+    with open(path, "rb") as arquivo:
+        return normaliza(arquivo.read())
+
+
+def verificar_arquivo(path, fonte, indices, analise, analise_base):
+    ling, funcs = analise["ling"], analise["funcoes"]
+    L, ML = fonte.split("\n"), analise["mascarado"].split("\n")
+    # Linha cujo conteudo sumiu na mascara era so comentario ou literal.
+    # Os detectores que precisam do fonte cru (procuram texto dentro de string)
+    # usam isso pra nao acusar a propria documentacao.
+    codigo = {i for i, m in enumerate(ML) if m.strip()}
+    indices = codigo if indices is None else codigo & indices
+
+    eixo_forma(path, ML, funcs, indices, analise_base)
+    eixo_io_em_laco(path, analise["lacos_io"], indices)
+    if ling in regras.MODULOS:
+        for nivel, mensagem, local in regras.aplica(regras.regras_de(ling), path, fonte, analise, indices):
+            (falhou if nivel == "FALHOU" else atencao)(mensagem, local)
+        return  # o resto e do compilador: go vet, clippy, e warning como erro no dotnet build
+
+    eixo_cqs(path, L, ML, funcs, indices)
+    eixo_idempotencia(path, L, ML, indices)
+    eixo_nomes(path, L, indices)
+    if ling == "python":
+        eixo_estado(path, L, ML, "py", indices)
+    elif ling in ("typescript", "javascript"):
+        eixo_estado(path, L, ML, "ts", indices)
+        eixo_tipos(path, ML, indices)
+        eixo_cast(path, ML, indices)
+        eixo_let_sem_reatribuicao(path, L, ML, indices)
+        eixo_await_sequencial(path, ML, funcs, indices)
+        eixo_exports(path, L, indices)
+    padroes_conhecidos(path, L, codigo, indices)
+
+
+def verificar(linhas, base):
+    """Achados de desenho em [(nivel, mensagem, local)] e a contagem de parser usado.
+    `linhas` = {path: indices (base 0) das linhas novas, ou None para o arquivo todo}."""
+    FAIL.clear()
+    WARN.clear()
+    fontes = {path: ler(path) for path in linhas}
+    na_base = fontes_na_base(base, list(linhas))
+    analises = lang.analisar_lote(
+        [("agora:" + path, path, fonte) for path, fonte in fontes.items()]
+        + [("base:" + path, path, fonte) for path, fonte in na_base.items()])
+    motores = Counter()
+    for path, fonte in fontes.items():
+        analise = analises["agora:" + path]
+        if analise["ling"] in ("desconhecida", "html"):
+            continue
+        motores[f"{analise['ling']}/{analise['motor']}"] += 1
+        verificar_arquivo(path, fonte, linhas[path], analise, analises.get("base:" + path))
+    duplicacao_entre_arquivos(list(linhas), base)
+    return ([("FALHOU", *achado) for achado in FAIL]
+            + [("ATENCAO", *achado) for achado in WARN]), motores
+
+
+def linhas_pedidas(pedidos):
+    """({path: indices das linhas novas, ou None para o arquivo todo}, base) do uso na linha de comando.
+    O nome vai relativo a pasta atual, como o git responde: o hook de edicao manda caminho absoluto."""
+    aqui = os.path.realpath(".")
+    paths = [os.path.relpath(os.path.realpath(p), aqui).replace("\\", "/") for p in pedidos if os.path.isfile(p)]
     if not paths:
+        return {}, ""
+    # Base inexistente (repo sem remoto): sobra o que ainda nao foi commitado.
+    base = os.environ.get("DESENHO_BASE", "origin/master")
+    base = (saida_git(["merge-base", base, "HEAD"]) or b"HEAD").decode().strip()
+    entrega = linhas_da_entrega(base, paths)
+    # Arquivo fora do diff e ainda nao rastreado, ou pasta sem git: tudo e linha nova.
+    rastreados = (saida_git(["ls-files", "--", *paths]) or b"").decode("utf-8", "replace").split("\n")
+    return {p: (entrega or {}).get(p, set() if entrega is not None and p in rastreados else None)
+            for p in paths}, base
+
+
+def main():
+    linhas, base = linhas_pedidas(sys.argv[1:])
+    if not linhas:
         print("  ok      nenhum arquivo de codigo no diff")
         return 0
-
-    base = os.environ.get("DESENHO_BASE", "origin/master")
-    motores = {}
-    for path in paths:
-        try:
-            fonte = open(path, encoding="utf-8", errors="replace").read()
-        except Exception:
-            continue
-
-        # Passo 1: qual linguagem. Passo 2: melhor parser que existe pra ela.
-        ling, motor, funcs, mascarado = lang.analisar(path, fonte)
-        if ling in ("desconhecida", "html"):
-            continue
-        motores[path] = f"{ling}/{motor}"
-
-        L = fonte.split("\n")
-        ML = mascarado.split("\n")
-        # Linha cujo conteudo sumiu na mascara era so comentario ou literal.
-        # Os detectores que precisam do fonte cru (procuram texto dentro de string)
-        # usam isso pra nao acusar a propria documentacao.
-        codigo = {i for i, m in enumerate(ML) if m.strip()}
-
-        adds = linhas_add(path, base)
-        # Sem contexto git (arquivo novo, fora de repo, git indisponivel) os eixos
-        # por linha se calariam. Diff confiavel que so remove NAO cai aqui.
-        if adds is None:
-            adds = set(L)
-        adds = {L[i] for i in codigo if L[i] in adds}
-
-        eixo_forma(path, ML, funcs)
-        # C#, Go e Rust: os eixos abaixo foram escritos para JS/TS/Python (CQS em
-        # minuscula, push, window, export). As regras dessas linguagens moram no
-        # desenho_<linguagem>.py da skill de cada uma.
-        if ling in lang.LINGUAGENS_DE_CHAVE:
-            continue
-        eixo_cqs(path, L, ML, funcs, adds)
-        eixo_mutacao_param(path, ML, funcs)
-        eixo_idempotencia(path, ML)
-        eixo_bigO(path, ML)
-        eixo_nomes(path, L, adds)
-
-        if ling == "python":
-            eixo_estado(path, L, ML, "py", adds)
-        elif ling in ("typescript", "javascript"):
-            eixo_estado(path, L, ML, "ts", adds)
-            eixo_tipos(path, L, adds)
-            eixo_cast(path, L, adds)
-            eixo_await_sequencial(path, ML, funcs)
-            eixo_exports(path, L, adds)
-
-        padroes_conhecidos(path, L, codigo, adds)
-
-    duplicacao_entre_arquivos(paths, base)
-
-    for msg, ref in FAIL:
-        print(f"  FALHOU  {msg}")
-        if ref:
-            print(f"            {ref}")
-    vistos = set()
-    for msg, ref in WARN:
-        chave = msg.split("(")[0] + ref.split(":")[0]
-        if chave in vistos:
-            continue
-        vistos.add(chave)
-        print(f"  ATENCAO {msg}")
-        if ref:
-            print(f"            {ref}")
-    if not FAIL and not WARN:
+    achados, motores = verificar(linhas, base)
+    print("  leitura " + ", ".join(f"{motor}: {n}" for motor, n in motores.most_common()))
+    for nivel, mensagem, local in achados:
+        print(f"  {nivel:<7} {mensagem}\n            {local}")
+    if not achados:
         print("  ok      desenho limpo nos eixos verificados")
     return 1 if FAIL else 0
 

@@ -28,13 +28,8 @@ EXTENSOES = {
     ".ts": "typescript", ".tsx": "typescript",
     ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
     ".php": "php", ".phtml": "php",
-    ".go": "go", ".rs": "rust", ".rb": "ruby", ".java": "java",
-    ".cs": "csharp",
+    ".go": "go", ".cs": "csharp", ".rs": "rust", ".rb": "ruby", ".java": "java",
 }
-
-# Linguagens de chave em que o aninhamento sai da profundidade de `{`, nao da
-# indentacao: C# indenta com 4, Go com tab, e cadeia fluente inflava a conta.
-LINGUAGENS_DE_CHAVE = ("csharp", "go", "rust")
 
 SHEBANGS = [
     (re.compile(r"^#!.*\bpython[0-9.]*\b"), "python"),
@@ -124,47 +119,6 @@ def mascarar_literais(src, ling):
                 fim = i + m.end() + (fecha.end() if fecha else n)
                 apaga(i, fim); i = min(fim, n); continue
 
-        # string bruta do C# ("""..."""): fecha na mesma quantidade de aspas
-        if ling == "csharp" and src.startswith('"""', i):
-            k = i
-            while k < n and src[k] == '"':
-                k += 1
-            aspas = src[i:k]
-            fim = src.find(aspas, k)
-            fim = n if fim == -1 else fim + len(aspas)
-            apaga(i, fim); i = fim; continue
-
-        # string verbatim do C# (@"..." e $@"..."): barra nao escapa, aspas dobram
-        if ling == "csharp" and c == '"' and i > 0 and src[i - 1] == "@":
-            j = i + 1
-            while j < n:
-                if src.startswith('""', j):
-                    j += 2; continue
-                if src[j] == '"':
-                    j += 1; break
-                j += 1
-            apaga(i + 1, j - 1); i = j; continue
-
-        # string crua do Go (`...`), pode ter quebra de linha
-        if ling == "go" and c == "`":
-            fim = src.find("`", i + 1)
-            fim = n if fim == -1 else fim + 1
-            apaga(i + 1, fim - 1); i = fim; continue
-
-        # string crua do Rust (r"..." e r#"..."#)
-        if ling == "rust" and c == "r" and re.match(r'r(#*)"', src[i:i + 8]) \
-           and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_")):
-            cerquilhas = re.match(r'r(#*)"', src[i:]).group(1)
-            fecha = '"' + cerquilhas
-            ini = i + 2 + len(cerquilhas)
-            fim = src.find(fecha, ini)
-            fim = n if fim == -1 else fim + len(fecha)
-            apaga(ini, fim - len(fecha)); i = fim; continue
-
-        # Rust: `'a` e lifetime, nao abre literal. So e char com fecho curto.
-        if ling == "rust" and c == "'" and not re.match(r"'(\\.[^']{0,6}|[^\\'])'", src[i:i + 10]):
-            i += 1; continue
-
         # template literal com ${} aninhado
         if linha_js and c == "`":
             j, prof = i + 1, 0
@@ -179,6 +133,35 @@ def mascarar_literais(src, ling):
                     j += 1; break
                 j += 1
             apaga(i + 1, j - 1); i = j; continue
+
+        # string bruta do C# (""\"..."\""): fecha na mesma quantidade de aspas
+        if ling == "csharp" and src.startswith('"' * 3, i):
+            aspas = re.match(r'"+', src[i:]).group()
+            fim = src.find(aspas, i + len(aspas))
+            fim = n if fim == -1 else fim + len(aspas)
+            apaga(i, fim); i = fim; continue
+
+        # string verbatim do C# (@"..." e $@"..."): barra nao escapa, aspas dobram
+        if ling == "csharp" and c == '"' and i and src[i - 1] == "@":
+            fim = re.compile(r'(?:[^"]|"")*').match(src, i + 1).end()
+            apaga(i + 1, fim); i = fim + 1; continue
+
+        # string crua do Rust (r"..." e r#"..."#)
+        if ling == "rust" and c == "r" and (crua := re.compile(r'r(#*)"').match(src, i)) \
+           and not re.match(r"\w", src[i - 1:i]):
+            fim = src.find('"' + crua[1], crua.end())
+            fim = n if fim == -1 else fim
+            apaga(crua.end(), fim); i = fim + 1 + len(crua[1]); continue
+
+        # Rust: `'a` e lifetime e nao abre literal. So e char com fecho curto.
+        if ling == "rust" and c == "'" and not re.match(r"'(\\.[^']{0,8}|[^\\'])'", src[i:i + 12]):
+            i += 1; continue
+
+        # string crua do Go
+        if ling == "go" and c == "`":
+            fim = src.find("`", i + 1)
+            fim = n if fim == -1 else fim + 1
+            apaga(i + 1, fim - 1); i = fim; continue
 
         # aspas
         if c in "\"'":
@@ -219,19 +202,31 @@ def funcoes_python(src):
     try:
         arvore = ast.parse(src)
     except SyntaxError:
-        return None, "ast-falhou"
+        return None
 
-    blocos = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With,
-              ast.AsyncWith, ast.Match if hasattr(ast, "Match") else ast.If)
+    # `with` abre recurso, nao decisao. `elif` chega como If dentro do orelse do
+    # If de cima: e irmao, nao um nivel a mais.
+    blocos = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match)
+
+    def eh_elif(pai, filho):
+        return isinstance(pai, ast.If) and isinstance(filho, ast.If) and pai.orelse == [filho]
 
     def profundidade(no, atual=0):
         maximo = atual
         for filho in ast.iter_child_nodes(no):
             if isinstance(filho, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            passo = atual + 1 if isinstance(filho, blocos) else atual
+            passo = atual + 1 if isinstance(filho, blocos) and not eh_elif(no, filho) else atual
             maximo = max(maximo, profundidade(filho, passo))
         return maximo
+
+    def contagem_params(no):
+        """So os que o chamador passa por posicao: keyword-only ja vem nomeado na
+        chamada, e `Depends(...)` quem preenche e o FastAPI."""
+        posicionais = [x for x in no.args.posonlyargs + no.args.args if x.arg not in ("self", "cls")]
+        injetados = sum(1 for d in no.args.defaults if isinstance(d, ast.Call)
+                        and getattr(d.func, "id", "") in ("Depends", "Security"))
+        return len(posicionais) - injetados
 
     out = []
     for no in ast.walk(arvore):
@@ -248,202 +243,202 @@ def funcoes_python(src):
             "nome": no.name,
             "ini": no.lineno - 1,
             "fim": (no.end_lineno or no.lineno),
-            "params": len(nomes),
+            "params": contagem_params(no),
             "nomes_params": nomes,
             "nest": profundidade(no),
         })
-    return out, "python-ast"
-
-
-# ---------------------------------------------------------------- ts/js (AST)
-def _tem_typescript(path):
-    """Procura typescript no node_modules do projeto, subindo diretorios."""
-    d = os.path.dirname(os.path.abspath(path))
-    while True:
-        if os.path.isdir(os.path.join(d, "node_modules", "typescript")):
-            return d
-        pai = os.path.dirname(d)
-        if pai == d:
-            return None
-        d = pai
-
-
-def funcoes_ts_ast(path):
-    raiz = _tem_typescript(path)
-    if not raiz or not os.path.isfile(TS_AST):
-        return None, None
-    try:
-        p = subprocess.run(["node", TS_AST, os.path.abspath(path), raiz],
-                           capture_output=True, timeout=30, cwd=raiz)
-        if p.returncode != 0:
-            return None, None
-        return json.loads(p.stdout.decode("utf-8", "replace")), "typescript-ast"
-    except Exception:
-        return None, None
-
-
-# ---------------------------------------------------------------- fallback
-MODIFICADORES_CS = (r"(?:public|private|protected|internal|static|async|virtual|override|"
-                    r"sealed|abstract|partial|extern|unsafe|required)")
-
-CABECALHOS = {
-    # metodo e construtor: ao menos um modificador, tipo opcional, nome e `(`.
-    # Sem `=` antes do parentese, senao pega `static readonly X = new Y(`.
-    "csharp": re.compile(
-        r"^(\s*)(?:\[[^\]]*\]\s*)*(?:" + MODIFICADORES_CS + r"\s+)+"
-        r"(?:[\w<>\[\],.?()\s]+?\s+)?(\w+)\s*(?:<[^>()=]*>)?\s*\(([^)=]*)"),
-    "go": re.compile(r"^(\s*)func\s*(?:\([^)]*\)\s*)?(\w+)\s*(?:\[[^\]]*\])?\s*\(([^)]*)"),
-    "rust": re.compile(
-        r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?"
-        r"(?:extern\s+\"[^\"]*\"\s+)?fn\s+(\w+)\s*(?:<[^>]*>)?\s*\(([^)]*)"),
-}
-
-PALAVRAS_DE_CONTROLE = {"if", "for", "foreach", "while", "switch", "catch", "using", "lock",
-                        "return", "new", "nameof", "typeof", "sizeof", "when", "fixed"}
-
-
-def _sem_corpo(L, i):
-    """Metodo abstrato, de interface ou com corpo de expressao (`=> x;`): o `;`
-    vem antes de qualquer `{`, entao nao ha bloco para medir."""
-    for j in range(i, min(i + 12, len(L))):
-        chave, ponto = L[j].find("{"), L[j].find(";")
-        if chave != -1 and (ponto == -1 or chave < ponto):
-            return False
-        if ponto != -1:
-            return True
-    return True
-
-
-ABRE_BLOCO = re.compile(
-    r"^(?:\}\s*)?(?:if|else|for|foreach|while|switch|match|loop|try|catch|finally|do|"
-    r"using|lock|select|go\s+func|defer\s+func|unsafe|async|case|default)\b|=>\s*$|\|\s*$|func\s*\(.*\)[^{]*$")
-
-
-def _aninhamento_por_chaves(corpo):
-    """Profundidade maxima de bloco de controle (if, for, try, lambda...) dentro
-    da funcao, descontado o bloco dela. Chave de inicializador de objeto, de
-    struct literal ou de colecao nao conta: `new Erro { Code = x }` nao e um
-    nivel de decisao a mais para quem le."""
-    pilha, maximo, trecho = [], 0, ""
-    for ch in "\n".join(corpo):
-        if ch == "{":
-            controle = not pilha or bool(ABRE_BLOCO.search(" ".join(trecho.split())))
-            pilha.append(controle)
-            maximo = max(maximo, sum(pilha))
-            trecho = ""
-        elif ch == "}":
-            if pilha:
-                pilha.pop()
-            trecho = "} "
-        elif ch == ";":
-            trecho = ""
-        else:
-            trecho += ch
-    return max(0, maximo - 1)
-
-
-def funcoes_por_chaves(src_mascarado, ling):
-    """Ultimo recurso, so sobre fonte ja mascarado. Menos preciso que AST:
-    nao enxerga arrow function anonima nem metodo de classe sem palavra-chave.
-    Em C#, Go e Rust a assinatura e lida so na primeira linha: parametro que
-    quebra linha fica fora da contagem."""
-    L = src_mascarado.split("\n")
-    if ling in CABECALHOS:
-        return _funcoes_linguagem_de_chave(L, ling), "chaves-mascaradas"
-    pat = re.compile(
-        r"^(\s*)(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*\(([^)]*)"
-        r"|^(\s*)(?:export\s+)?(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?\(([^)]*)"
-        r"|^(\s*)(?:public|private|protected|static|final|abstract|\s)*function\s+(\w+)\s*\(([^)]*)"
-    )
-    out = []
-    for i, l in enumerate(L):
-        m = pat.match(l)
-        if not m:
-            continue
-        g = [x for x in m.groups() if x is not None]
-        ind, nome, sig = (g + ["", "", ""])[:3]
-        saldo, fim, viu = 0, len(L), False
-        for j in range(i, len(L)):
-            saldo += L[j].count("{") - L[j].count("}")
-            if "{" in L[j]:
-                viu = True
-            if viu and saldo <= 0:
-                fim = j + 1
-                break
-        corpo = L[i:fim]
-        largura = 4 if ling == "python" else 2
-        nest = max([(len(x) - len(x.lstrip())) // largura for x in corpo if x.strip()] or [0])
-        nest = max(0, nest - len(ind or "") // largura)
-        nomes = []
-        for pedaco in (sig or "").split(","):
-            base = re.sub(r"[:=].*", "", pedaco).strip().lstrip("*&$")
-            if re.match(r"^\w+$", base) and base not in ("self", "cls"):
-                nomes.append(base)
-        out.append({"nome": nome, "ini": i, "fim": fim, "params": len(nomes),
-                    "nomes_params": nomes, "nest": nest})
-    return out, "chaves-mascaradas"
-
-
-def _assinatura(L, i, abre):
-    """Texto entre os parenteses da assinatura, mesmo quando ela quebra linha
-    (construtor com cinco dependencias injetadas, uma por linha)."""
-    texto, saldo = [], 0
-    for j in range(i, min(i + 40, len(L))):
-        trecho = L[j][abre:] if j == i else L[j]
-        for k, ch in enumerate(trecho):
-            saldo += (ch == "(") - (ch == ")")
-            if saldo == 0 and ch == ")":
-                texto.append(trecho[:k])
-                return " ".join(texto)[1:]
-        texto.append(trecho)
-    return " ".join(texto)[1:]
-
-
-def _funcoes_linguagem_de_chave(L, ling):
-    pat = CABECALHOS[ling]
-    # Construtor de C# tem o nome do tipo. Com injecao de dependencia ele recebe
-    # tudo que a classe usa, e 5 parametros ali e o normal, nao um cheiro.
-    tipos = set(re.findall(r"\b(?:class|record|struct)\s+(\w+)", "\n".join(L))) if ling == "csharp" else set()
-    out = []
-    for i, l in enumerate(L):
-        m = pat.match(l)
-        if not m or m.group(2) in PALAVRAS_DE_CONTROLE or _sem_corpo(L, i):
-            continue
-        saldo, fim, viu = 0, len(L), False
-        for j in range(i, len(L)):
-            saldo += L[j].count("{") - L[j].count("}")
-            if "{" in L[j]:
-                viu = True
-            if viu and saldo <= 0:
-                fim = j + 1
-                break
-        nomes = []
-        for pedaco in _assinatura(L, i, l.index("(", m.start(3) - 1)).split(","):
-            pedaco = re.sub(r"=.*", "", pedaco).strip()
-            if not pedaco or pedaco in ("self", "&self", "&mut self", "mut self"):
-                continue
-            nomes.append(pedaco.split()[-1].lstrip("*&").rstrip(":"))
-        out.append({"nome": m.group(2), "ini": i, "fim": fim, "params": len(nomes),
-                    "nomes_params": nomes, "nest": _aninhamento_por_chaves(L[i:fim]),
-                    "construtor": m.group(2) in tipos})
     return out
 
 
+IO_PYTHON = re.compile(r"^(execute|executemany|scalar|scalars|query|fetch\w*|get|post|put|patch"
+                       r"|delete|request|send|save|commit|flush)$")
+
+
+def lacos_io_python(src):
+    """[(laco, chamada)] em base 0: `for` com ida a banco ou rede aguardada no corpo."""
+    try:
+        arvore = ast.parse(src)
+    except SyntaxError:
+        return []
+
+    def io_aguardado(no):
+        if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            return None
+        if isinstance(no, ast.Await) and isinstance(no.value, ast.Call):
+            alvo = no.value.func
+            if IO_PYTHON.match(getattr(alvo, "attr", None) or getattr(alvo, "id", "")):
+                return no.lineno - 1
+        return primeira_chamada(ast.iter_child_nodes(no))
+
+    def primeira_chamada(nos):
+        return next((linha for linha in map(io_aguardado, nos) if linha is not None), None)
+
+    lacos = [(no.lineno - 1, primeira_chamada(no.body)) for no in ast.walk(arvore)
+             if isinstance(no, (ast.For, ast.AsyncFor))]
+    return [(laco, chamada) for laco, chamada in lacos if chamada is not None]
+
+
+# ---------------------------------------------------------------- ts/js (AST)
+def raizes_do_typescript(paths):
+    """Onde procurar o compilador, em ordem: node_modules subindo a partir dos
+    arquivos, depois o npm global. So a sintaxe e lida, entao a versao nao precisa
+    ser a do projeto. Sem o global, worktree e repo sem `npm install` caiam no
+    fallback em silencio."""
+    vistas = []
+    for path in paths:
+        d = os.path.dirname(os.path.abspath(path))
+        while d not in vistas:
+            vistas.append(d)
+            d = os.path.dirname(d)
+    globais = [os.path.join(os.environ.get("APPDATA", ""), "npm"),
+               os.path.join(os.path.expanduser("~"), ".npm-global", "lib"),
+               "/usr/local/lib", "/usr/lib"]
+    return [d for d in vistas + globais
+            if os.path.isfile(os.path.join(d, "node_modules", "typescript", "lib", "typescript.js"))]
+
+
+def analisar_ts(itens):
+    """itens = [(chave, path, fonte)]. Devolve {chave: resultado}, vazio sem compilador."""
+    raizes = raizes_do_typescript([path for _, path, _ in itens])
+    if not itens or not raizes:
+        return {}
+    lote = [{"chave": chave, "nome": path, "fonte": src} for chave, path, src in itens]
+    try:
+        p = subprocess.run(["node", TS_AST, *raizes[:3]], input=json.dumps(lote).encode("utf-8"),
+                           capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return json.loads(p.stdout.decode("utf-8")) if p.returncode == 0 else {}
+
+
+# ---------------------------------------------------------------- fallback por chaves
+JS_FUNCAO = re.compile(r"\bfunction\s*\*?\s*(\w+)\s*\(")
+JS_ARROW = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*(?::[^=\n]+)?=\s*(?:async\s*)?\(")
+ASSINATURAS = {
+    "javascript": (JS_FUNCAO, JS_ARROW),
+    "typescript": (JS_FUNCAO, JS_ARROW),
+    "php": (re.compile(r"\bfunction\s+&?(\w+)\s*\("),),
+    "go": (re.compile(r"^func\s+(?:\([^)\n]*\)\s*)?(\w+)(?:\[[^\]\n]*\])?\s*\(", re.M),),
+    "csharp": (re.compile(r"^[ \t]+(?:(?:public|private|protected|internal|static|async|override"
+                          r"|virtual|sealed|partial|new)\s+)+(?:[\w<>\[\],.?]+\s+)+?(\w+)"
+                          r"(?:<[^>\n]+>)?\s*\(", re.M),),
+    "rust": (re.compile(r"\bfn\s+(\w+)\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\s*\("),),
+}
+# O que pode vir entre o `)` da assinatura e o `{` do corpo.
+ATE_O_CORPO = {
+    "go": re.compile(r"[^\n]*?\{[ \t]*(?=\n)"),
+    "rust": re.compile(r"[^;{}]*\{"),  # o retorno pode ter `=`: impl Iterator<Item = u8>
+    "arrow": re.compile(r"\s*(?::[^=;{}]+)?=>\s*\{"),
+    "resto": re.compile(r"[^;{}=]*\{"),
+}
+CONTROLE_SEM_PARENTESE = re.compile(r"\b(else|do|try|finally)$")
+CONTROLE_COM_PARENTESE = re.compile(r"\b(if|elseif|for|foreach|while|switch|catch|lock|using)$")
+# Go e Rust nao poem parentese na condicao: quem diz se o bloco e de controle e a linha.
+CONTROLE_PELA_LINHA = {
+    "go": re.compile(r"^\s*(?:\}\s*else\s*)?(if|for|switch|select|else)\b|^\s*\}\s*else\s*$"),
+    "rust": re.compile(r"^\s*(?:\}\s*else\s*|'\w+:\s*|let\b[^={]*=\s*)?(if|for|while|loop|match|else)\b|^\s*\}\s*else\s*$"),
+}
+
+def fecha_par(src, abre):
+    """Indice logo depois do par de src[abre], ou None se nao fechar."""
+    par = {"(": ")", "{": "}"}[src[abre]]
+    saldo = 0
+    for m in re.compile(r"[" + re.escape(src[abre] + par) + r"]").finditer(src, abre):
+        saldo += 1 if m.group(0) == src[abre] else -1
+        if saldo == 0:
+            return m.end()
+    return None
+
+
+def abre_bloco_de_controle(corpo, chave, ling):
+    """O `{` em corpo[chave] abre if/for/while/try, e nao objeto, closure ou match?"""
+    if ling in CONTROLE_PELA_LINHA:
+        return bool(CONTROLE_PELA_LINHA[ling].match(corpo[corpo.rfind("\n", 0, chave) + 1:chave]))
+    antes = corpo[:chave].rstrip()
+    if not antes.endswith(")"):
+        return bool(CONTROLE_SEM_PARENTESE.search(antes[-10:]))
+    saldo = 0
+    for i in range(len(antes) - 1, -1, -1):
+        saldo += (antes[i] == ")") - (antes[i] == "(")
+        if saldo == 0:
+            return bool(CONTROLE_COM_PARENTESE.search(antes[max(0, i - 20):i].rstrip()))
+    return False
+
+
+def aninhamento_por_chaves(corpo, ling):
+    """Profundidade de blocos de controle, nao de indentacao: SQL quebrado em linhas,
+    objeto literal e JSX indentam sem decidir nada."""
+    pilha, maximo = [], 0
+    for m in re.finditer(r"[{}]", corpo):
+        if m.group(0) == "{":
+            pilha.append(abre_bloco_de_controle(corpo, m.start(), ling))
+            maximo = max(maximo, sum(pilha))
+        elif pilha:
+            pilha.pop()
+    return maximo
+
+
+def nomes_dos_params(assinatura, ling):
+    partes, saldo, atual = [], 0, ""
+    for c in assinatura:
+        saldo += (c in "([{<") - (c in ")]}>")
+        if c == "," and saldo == 0:
+            partes.append(atual)
+            atual = ""
+        else:
+            atual += c
+    partes = [p.split("=")[0].strip() for p in [*partes, atual] if p.strip()]
+    if ling == "rust":
+        partes = [p for p in partes if not re.search(r"^[&\w'\s]*\bself\b", p)]
+    if ling == "php":
+        achados = [re.search(r"\$(\w+)", p) for p in partes]
+    elif ling == "csharp":
+        achados = [re.search(r"(\w+)$", p) for p in partes]
+    else:
+        achados = [re.match(r"(?:\.\.\.|mut\s+)?(\w+)", p) for p in partes]
+    return partes, [m.group(1) for m in achados if m]
+
+
+def funcoes_por_chaves(src_mascarado, ling):
+    """So sobre fonte ja mascarado. Nao ve metodo de classe de TS nem callback
+    anonimo, mas o que ele ve tem inicio, fim e aninhamento de verdade."""
+    out = []
+    for rx in ASSINATURAS.get(ling, ()):
+        corpo_rx = ATE_O_CORPO[ling if ling in ATE_O_CORPO else "arrow" if rx is JS_ARROW else "resto"]
+        for m in rx.finditer(src_mascarado):
+            fim_params = fecha_par(src_mascarado, m.end() - 1)
+            corpo = corpo_rx.match(src_mascarado, fim_params) if fim_params else None
+            if not corpo:
+                continue  # arrow de uma expressao, metodo abstrato ou assinatura de interface
+            inicio_corpo = src_mascarado.rindex("{", 0, corpo.end())
+            fim = fecha_par(src_mascarado, inicio_corpo)
+            if not fim:
+                continue
+            partes, nomes = nomes_dos_params(src_mascarado[m.end():fim_params - 1], ling)
+            out.append({"nome": m.group(1), "ini": src_mascarado.count("\n", 0, m.start(1)),
+                        "fim": src_mascarado.count("\n", 0, fim) + 1, "params": len(partes),
+                        "nomes_params": nomes,
+                        "nest": aninhamento_por_chaves(src_mascarado[inicio_corpo + 1:fim - 1], ling)})
+    return sorted(out, key=lambda f: f["ini"])
+
+
 # ---------------------------------------------------------------- dispatcher
-def analisar(path, src):
-    """Devolve (linguagem, motor, funcoes, fonte_mascarado)."""
-    ling = detectar_linguagem(path, src)
-    mascarado = mascarar_literais(src, ling)
-
-    if ling == "python":
-        funcs, motor = funcoes_python(src)
-        if funcs is not None:
-            return ling, motor, funcs, mascarado
-
-    if ling in ("typescript", "javascript"):
-        funcs, motor = funcoes_ts_ast(path)
-        if funcs is not None:
-            return ling, motor, funcs, mascarado
-
-    funcs, motor = funcoes_por_chaves(mascarado, ling)
-    return ling, motor, funcs, mascarado
+def analisar_lote(itens):
+    """itens = [(chave, path, fonte)]. Devolve {chave: {ling, motor, funcoes, lacos_io,
+    mascarado}}. Em lote porque o custo e subir o node, nao ler o arquivo."""
+    detectados = [(chave, path, src, detectar_linguagem(path, src)) for chave, path, src in itens]
+    por_ts = analisar_ts([(c, p, s) for c, p, s, ling in detectados
+                          if ling in ("typescript", "javascript")])
+    saida = {}
+    for chave, _, src, ling in detectados:
+        mascarado = mascarar_literais(src, ling)
+        funcoes = funcoes_python(src) if ling == "python" else None
+        if funcoes is not None:
+            motor, lacos = "python-ast", lacos_io_python(src)
+        elif chave in por_ts:
+            motor, funcoes, lacos = "typescript-ast", por_ts[chave]["funcoes"], por_ts[chave]["lacos_io"]
+        else:
+            motor, funcoes, lacos = "chaves", funcoes_por_chaves(mascarado, ling), []
+        saida[chave] = {"ling": ling, "motor": motor, "funcoes": funcoes,
+                        "lacos_io": lacos, "mascarado": mascarado}
+    return saida

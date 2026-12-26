@@ -1,193 +1,173 @@
 #!/usr/bin/env node
 
 /**
- * Pipeline Precheck Hook — PreToolUse on Skill
+ * PreToolUse em Skill. Uma regra só: plano arriscado não entra em execução sem
+ * auditoria daquele plano, com data igual ou posterior à dele.
  *
- * Hard enforcement: checks prerequisites before allowing execution skills.
- * - Before subagent-driven-development/executing-plans: requires audit + gate
- * - Before writing-plans: requires the Post-Spec gate when a spec exists
- * - Before brainstorming: requires a constitution when the project already has artifacts
+ * O plano é o que a chamada cita; sem citação, o último que esta conversa abriu ou
+ * gravou; sem isso, o mais novo de docs/superpowers/plans. A ordem importa porque a
+ * pasta corrente da sessão muda no meio do trabalho e muitas vezes é outro repositório.
  *
- * Duas correcoes em cima da versao original:
- *
- * 1. O bloqueio era MUDO. Escrevia o motivo em `process.stdout.write` e saia com
- *    exit 2, mas exit 2 so entrega a mensagem pela stderr — no stdout ela e
- *    descartada. Na pratica o bloqueio chegava como "No stderr output", sem razao
- *    nenhuma, e so lendo o fonte deste arquivo dava para descobrir o porque.
- *    Agora usa a forma JSON de decisao, que e a mesma do `pre-pr-gate.js` e chega
- *    com o texto completo.
- *
- * 2. A constitution era procurada SO no cwd da sessao. Trabalho que atravessa repos
- *    (sessao aberta no backend, feature no frontend) era bloqueado por um estado de
- *    repo que nao tinha relacao nenhuma com o que estava sendo feito. Agora aceita
- *    tambem uma constitution no nivel do workspace, que serve de linha de base
- *    compartilhada entre os repos irmaos.
+ * Na dúvida libera: sem plano à vista ou com erro de leitura, este hook não opina.
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-let raw = '';
-process.stdin.on('data', (chunk) => (raw += chunk));
-process.stdin.on('end', () => {
-  let input;
+const EXECUTORES = new Set(['subagent-driven-development', 'executing-plans']);
+const PLANO_NOVO = /\/\.claude\/guidelines\/[^/]+\/[^/]*plano[^/]*\.md$/i;
+const PLANO_ANTIGO = /\/docs\/superpowers\/plans\/[^/]+\.md$/i;
+const CAMINHO_MD = /(?:[A-Za-z]:|~)?[\w.\-\\/]*[\w-]\.md\b/g;
+const ARQUIVO_DA_FERRAMENTA = /"file_path":"((?:[^"\\]|\\.)+\.md)"/g;
+const RISCO_BAIXO = /^[>*\s-]*risco\**\s*:\**\s*(pequena|normal)\b/im;
+const REPROVADA = /^[>*\s-]*resultado\**\s*:\**\s*corrigir antes/im;
+const FIM_DO_TRANSCRIPT = 16 * 1024 * 1024;
+const NIVEIS_ACIMA = 6;
+
+if (require.main === module) {
+  let bruto = '';
+  process.stdin.on('data', (parte) => (bruto += parte));
+  process.stdin.on('end', () => process.stdout.write(JSON.stringify(respostaPara(bruto))));
+}
+
+function respostaPara(bruto) {
   try {
-    input = JSON.parse(raw);
-  } catch {
-    permite();
+    return decide(JSON.parse(bruto));
+  } catch (erro) {
+    return { systemMessage: `[Pipeline] conferência do plano pulada: ${erro.message}` };
+  }
+}
+
+function decide(entrada) {
+  const skill = String(entrada.tool_input?.skill || '').split(':').pop();
+  if (!EXECUTORES.has(skill)) return {};
+
+  const plano = planoEmExecucao(entrada);
+  if (!plano) return {};
+
+  const risco = fs.readFileSync(plano, 'utf8').slice(0, 4000).match(RISCO_BAIXO);
+  if (risco) {
+    return { systemMessage: `[Pipeline] ${path.basename(plano)} sem auditoria: risco declarado "${risco[1]}".` };
   }
 
-  const skillName = input.tool_input?.skill || '';
-  const cwd = input.cwd || process.cwd();
-  const superDir = path.join(cwd, 'docs', 'superpowers');
-
-  // --- Gate: execution skills require audit + phase-gate ---
-  const executionSkills = [
-    'superpowers:subagent-driven-development',
-    'superpowers:executing-plans',
-  ];
-
-  if (executionSkills.includes(skillName)) {
-    const plansDir = path.join(superDir, 'plans');
-    const auditsDir = path.join(superDir, 'audits');
-    const gatesDir = path.join(superDir, 'gates');
-
-    // Only enforce if there are plans (otherwise it's a different workflow)
-    if (fs.existsSync(plansDir)) {
-      const plans = safeReaddir(plansDir).filter((f) => f.endsWith('.md'));
-      if (plans.length > 0) {
-        const hasAudit =
-          fs.existsSync(auditsDir) &&
-          safeReaddir(auditsDir).some((f) => f.endsWith('-audit.md'));
-
-        const hasPlanGate =
-          fs.existsSync(gatesDir) &&
-          safeReaddir(gatesDir).some((f) => f.includes('-plan-gate'));
-
-        const missing = [];
-        if (!hasAudit) missing.push('/pre-implementation-audit');
-        if (!hasPlanGate) missing.push('/phase-gate (Post-Plan Gate)');
-
-        if (missing.length > 0) {
-          nega(
-            'Execucao bloqueada: o pipeline exige estas etapas antes.\n\n' +
-              missing.map((m) => `  - ${m}`).join('\n') +
-              `\n\nArtefatos esperados em ${superDir}. Rode as etapas acima e tente de novo.`
-          );
-        }
-      }
-    }
-
-    permite();
+  const auditoria = auditoriaDo(plano);
+  if (!auditoria) return nega(plano, 'não achei auditoria deste plano com data igual ou posterior à dele.');
+  if (REPROVADA.test(auditoria.texto)) {
+    return nega(plano, `a auditoria ${path.basename(auditoria.arquivo)} terminou em "corrigir antes".`);
   }
+  return {};
+}
 
-  // --- Gate: brainstorming should check constitution ---
-  if (skillName === 'superpowers:brainstorming') {
-    if (fs.existsSync(superDir) && !encontraConstitution(cwd)) {
-      // If project already has specs or plans, constitution is mandatory (blocking)
-      const specsDir = path.join(superDir, 'specs');
-      const plansDir = path.join(superDir, 'plans');
-      const hasArtifacts =
-        (fs.existsSync(specsDir) && safeReaddir(specsDir).some((f) => f.endsWith('.md'))) ||
-        (fs.existsSync(plansDir) && safeReaddir(plansDir).some((f) => f.endsWith('.md')));
+function planoEmExecucao(entrada) {
+  const cwd = barras(entrada.cwd || process.cwd());
+  return (
+    planoCitado(String(entrada.tool_input?.args || ''), cwd) ||
+    ultimoPlanoDaConversa(entrada.transcript_path) ||
+    planoMaisNovoDoRepositorio(cwd)
+  );
+}
 
-      if (hasArtifacts) {
-        nega(
-          'Brainstorming bloqueado: o projeto ja tem specs ou plans, mas nao tem constitution.\n\n' +
-            `Procurei em:\n${caminhosDeConstitution(cwd).map((p) => `  - ${p}`).join('\n')}\n\n` +
-            'Rode /constitution para definir os principios nao-negociaveis antes de desenhar ' +
-            'a proxima feature. Uma constitution no nivel do workspace serve para os repos irmaos.'
-        );
-      }
+function planoCitado(argumentos, cwd) {
+  const citados = argumentos.match(CAMINHO_MD) || [];
+  return citados.map((citado) => resolve(citado, cwd)).find(ehPlano) || null;
+}
 
-      // New project (no artifacts yet) — reminder only, non-blocking
-      avisa(
-        'Nenhuma constitution encontrada em docs/superpowers/constitution.md. ' +
-          'Considere rodar /constitution para definir os principios do projeto. ' +
-          'Recomendado, nao bloqueante.'
-      );
-    }
-    permite();
+// O argumento costuma vir relativo ao repositório ou à pasta que contém os repositórios.
+function resolve(citado, cwd) {
+  const caminho = barras(citado).replace(/^~(?=\/)/, barras(os.homedir())).replace(/^\/([a-z])\//i, '$1:/');
+  if (path.isAbsolute(caminho)) return fs.existsSync(caminho) ? caminho : '';
+  const base = ancestrais(cwd).find((pasta) => fs.existsSync(path.join(pasta, caminho)));
+  return base ? barras(path.join(base, caminho)) : '';
+}
+
+function ultimoPlanoDaConversa(transcript) {
+  if (!transcript || !fs.existsSync(transcript)) return null;
+  const abertos = [...fimDoArquivo(transcript).matchAll(ARQUIVO_DA_FERRAMENTA)]
+    .map((achado) => barras(JSON.parse(`"${achado[1]}"`)))
+    .filter((arquivo) => ehPlano(arquivo) && fs.existsSync(arquivo));
+  return abertos.pop() || null;
+}
+
+function fimDoArquivo(arquivo) {
+  const tamanho = fs.statSync(arquivo).size;
+  const inicio = Math.max(0, tamanho - FIM_DO_TRANSCRIPT);
+  const pedaco = Buffer.alloc(tamanho - inicio);
+  const aberto = fs.openSync(arquivo, 'r');
+  try {
+    fs.readSync(aberto, pedaco, 0, pedaco.length, inicio);
+  } finally {
+    fs.closeSync(aberto);
   }
+  return pedaco.toString('utf8');
+}
 
-  // --- Gate: writing-plans should have spec gate ---
-  if (skillName === 'superpowers:writing-plans') {
-    const gatesDir = path.join(superDir, 'gates');
-    const specsDir = path.join(superDir, 'specs');
+function planoMaisNovoDoRepositorio(cwd) {
+  const pasta = ancestrais(cwd)
+    .map((base) => path.join(base, 'docs', 'superpowers', 'plans'))
+    .find((candidata) => fs.existsSync(candidata));
+  if (!pasta) return null;
+  const planos = markdownsDe(pasta).sort((a, b) => dataDe(a).localeCompare(dataDe(b)));
+  return planos.pop() || null;
+}
 
-    if (fs.existsSync(specsDir)) {
-      const specs = safeReaddir(specsDir).filter((f) => f.endsWith('-design.md'));
-      if (specs.length > 0) {
-        const hasSpecGate =
-          fs.existsSync(gatesDir) &&
-          safeReaddir(gatesDir).some((f) => f.includes('-spec-gate'));
+function auditoriaDo(plano) {
+  const dataDoPlano = dataDe(plano);
+  const nome = path.basename(plano, '.md');
+  return (
+    candidatasDe(plano)
+      .filter((arquivo) => dataDe(arquivo) >= dataDoPlano)
+      .sort((a, b) => dataDe(b).localeCompare(dataDe(a)))
+      .map((arquivo) => ({ arquivo, texto: fs.readFileSync(arquivo, 'utf8') }))
+      .find(({ texto }) => texto.includes(nome)) || null
+  );
+}
 
-        if (!hasSpecGate) {
-          nega(
-            'Planejamento bloqueado: existe spec mas nao existe Post-Spec Gate.\n\n' +
-              `Esperado um arquivo com "-spec-gate" em ${gatesDir}.\n` +
-              'Rode /phase-gate para validar a spec antes de planejar.'
-          );
-        }
-      }
-    }
-    permite();
+function candidatasDe(plano) {
+  const pasta = path.dirname(plano);
+  if (PLANO_NOVO.test(plano)) return markdownsDe(pasta).filter((arquivo) => /auditoria/i.test(path.basename(arquivo)));
+  return markdownsDe(path.join(pasta, '..', 'audits'));
+}
+
+function markdownsDe(pasta) {
+  if (!fs.existsSync(pasta)) return [];
+  return fs.readdirSync(pasta).filter((nome) => nome.endsWith('.md')).map((nome) => barras(path.join(pasta, nome)));
+}
+
+// A data vem do nome: checkout e caixinha marcada mudam a data do arquivo em disco.
+function dataDe(arquivo) {
+  const noNome = path.basename(arquivo).match(/^\d{4}-\d{2}-\d{2}/);
+  return noNome ? noNome[0] : fs.statSync(arquivo).mtime.toLocaleDateString('sv-SE');
+}
+
+function ehPlano(arquivo) {
+  return PLANO_NOVO.test(arquivo) || PLANO_ANTIGO.test(arquivo);
+}
+
+function ancestrais(cwd) {
+  const pastas = [cwd];
+  while (pastas.length < NIVEIS_ACIMA && path.dirname(pastas.at(-1)) !== pastas.at(-1)) {
+    pastas.push(path.dirname(pastas.at(-1)));
   }
-
-  permite();
-});
-
-/**
- * Constitution do repo corrente ou do workspace que o contem.
- *
- * O fallback de workspace existe porque a sessao fica enraizada num repo e o trabalho
- * frequentemente acontece em outro ao lado. Sem ele, o gate bloqueia por um estado que
- * nao tem relacao com a feature em maos.
- */
-function caminhosDeConstitution(cwd) {
-  return [
-    path.join(cwd, 'docs', 'superpowers', 'constitution.md'),
-    path.join(path.dirname(cwd), 'docs', 'superpowers', 'constitution.md'),
-  ];
+  return pastas;
 }
 
-function encontraConstitution(cwd) {
-  return caminhosDeConstitution(cwd).some((p) => fs.existsSync(p));
+function barras(caminho) {
+  return caminho.replace(/\\/g, '/');
 }
 
-function emite(obj) {
-  process.stdout.write(JSON.stringify(obj));
-  process.exit(0);
-}
-
-function permite() {
-  emite({});
-}
-
-function avisa(mensagem) {
-  emite({
-    systemMessage: `[Pipeline Precheck] ${mensagem}`,
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      additionalContext: `[Pipeline Precheck] ${mensagem}`,
-    },
-  });
-}
-
-function nega(motivo) {
-  emite({
+function nega(plano, motivo) {
+  return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: `[Pipeline Precheck] ${motivo}`,
+      permissionDecisionReason:
+        `[Pipeline] Execução de ${plano} segurada: ${motivo}\n` +
+        `Chame a skill pre-implementation-audit com o caminho do plano, corrija o que ela apontar e tente de novo. ` +
+        `Não precisa perguntar nada ao usuário.\n` +
+        `Se reverter o commit conserta tudo, escreva "Risco: normal" no começo do plano.`,
     },
-  });
+  };
 }
 
-function safeReaddir(dir) {
-  try {
-    return fs.readdirSync(dir);
-  } catch {
-    return [];
-  }
-}
+module.exports = { decide, respostaPara, auditoriaDo, planoEmExecucao };

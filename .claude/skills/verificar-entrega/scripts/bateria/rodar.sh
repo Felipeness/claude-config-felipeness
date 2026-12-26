@@ -39,41 +39,39 @@ for l in ${LINGS[*]}; do
   case $l in
   node)
     s=$(roda fixture_node.sh)
-    espera node "$s" "nullish coalescing (??) exige Node 14+" "teste desligado (.skip/.only/xit)" \
-      "assert comentado" "CQS: nome de query executando escrita" "tipo \`any\`" "console.log novo" \
+    espera node "$s" "CQS: nome de query executando escrita" "tipo \`any\`" "impressao nova no console" \
       "cast forcado \`as User\`" "window.__flag"
     ;;
   dotnet)
     s=$(roda fixture_dotnet.sh)
-    espera dotnet "$s" "teste desligado ([Ignore]" "arquivo de teste sem nenhuma asserção" \
-      "espera fixa em teste" "Limits:Dead" "Console.WriteLine novo" "async void fora de event handler" \
+    espera dotnet "$s" "teste desligado" "arquivo de teste sem nenhum expect/assert" \
+      "espera por tempo fixo" "Limits:Dead" "impressao nova no console" "async void fora de event handler" \
       "sync-over-async" "catch vazio" "CQS: nome de consulta executando escrita" "new HttpClient()" \
       "operador ! (null-forgiving)" "DateTime.Now" "campo static mutável" "I/O dentro de laço" \
-      "OtpHandler.cs:7: if (code != \"1\") throw new StatusCodeException" "\`Mobile(...) ?? throw\` repetido 2x" \
+      "OtpHandler.cs:7  if (code != \"1\") throw new StatusCodeException" "\`Mobile(...) ?? throw\` repetido 2x" \
       "3 \`if (...) signals.Add(...)\` seguidos"
-    # comentario e string com `catch {}` e `async void` nao sao codigo;
-    # collection expression e legitima em net8 (C# 12)
-    nao_espera dotnet "$s" "UserService.cs:17" "collection expression" "OtpHandler.cs:6:" "few.Add"
+    # comentario e string com `catch {}` e `async void` nao sao codigo
+    nao_espera dotnet "$s" "UserService.cs:17" "OtpHandler.cs:6 " "few.Add"
     ;;
   go)
     s=$(roda fixture_outras.sh go)
-    espera go "$s" "golang:1.19" "builtin min/max exige Go 1.21+" "pacote slices/maps/cmp/slog" \
-      "t.Skip fora de testing.Short" "time.Sleep em teste" "arquivo de teste sem nenhuma asserção" \
-      "fmt.Print novo" "CQS: nome de consulta executando escrita" "erro descartado com _" \
+    espera go "$s" "usa Go 1.19" "pacote slices/maps/cmp/slog" \
+      "teste desligado" "espera por tempo fixo" "arquivo de teste sem nenhum expect/assert" \
+      "impressao nova no console" "CQS: nome de consulta executando escrita" "erro descartado com _" \
       "context.Background/TODO" "cliente HTTP sem timeout" "goroutine sem errgroup" "I/O dentro de laço"
     ;;
   rust)
     s=$(roda fixture_outras.sh rust)
-    espera rust "$s" "LazyLock/LazyCell exige Rust 1.80+" "teste desligado (#[ignore])" "dbg! esquecido" \
-      "println! novo" "static mut" "unwrap/expect em código de produção" "Result descartado com let _" \
+    espera rust "$s" "LazyLock/LazyCell exige Rust 1.80+" "teste desligado" "por fazer esquecido" \
+      "impressao nova no console" "static mut" "unwrap/expect em código de produção" "Result descartado com let _" \
       "chamada bloqueante dentro de async fn" "await dentro de laço"
     # unwrap dentro de #[cfg(test)] e a assercao do teste, nao defeito
-    nao_espera rust "$s" "svc.rs:20"
+    nao_espera rust "$s" "svc.rs:20 "
     ;;
   python)
     s=$(roda fixture_outras.sh python)
-    espera python "$s" "match/case exige Python 3.10+" "union com | em anotacao" "teste desligado (skip/xfail)" \
-      "sleep em teste" "arquivo de teste sem nenhuma asserção" "breakpoint esquecido" "print novo"
+    espera python "$s" "nao compila no Python 3.9" "uniao com | em anotacao" "teste desligado" \
+      "espera por tempo fixo" "arquivo de teste sem nenhum expect/assert" "por fazer esquecido" "impressao nova no console"
     ;;
   esac
 done

@@ -1,17 +1,27 @@
 ---
 name: ralph-implement
-description: Autonomous implementation loop with phase orchestration. Works WITH a Jira card OR a free-form description. Implements with TDD, runs extra tests, optimizes perf if needed, updates docs, self-reviews, and opens PR. Each phase is a sub-loop with clean context. Input — Jira ticket ID (e.g., PROJ-1234) OR a free-form task description.
+description: Autonomous implementation loop with phase orchestration. Works WITH a Jira card OR a free-form description. Implements with TDD, runs extra tests, optimizes perf if needed, hardens security, updates docs, self-reviews, and opens PR. Each phase is a sub-loop with clean context. Input — Jira ticket ID (e.g., PROJ-1234) OR a free-form task description.
 ---
 
 # Ralph Loop v2 — Implement (Orquestrador Master)
 
-Loop autonomo com **6 fases sequenciais**:
+Loop autonomo com **7 fases sequenciais**, agrupadas em tres camadas:
+
+| Camada | Fases | Pergunta que fecha a camada |
+|---|---|---|
+| **Desempenho e negocio** | implement, test, perf | Entrega a regra de negocio e bate as metricas? |
+| **Seguranca** | security | Resiste a entrada maliciosa, acesso indevido e vazamento? |
+| **Qualidade** | docs, review | Esta legivel, documentado e dentro dos principios do projeto? |
+
 1. **implement** — Implementar criterios de aceite com TDD
 2. **test** — Garantir coverage e testes extras
 3. **perf** — Otimizar performance (se houver target)
-4. **docs** — Atualizar documentacao (se houver gaps)
-5. **review** — Self-review com `/code-review --fix` antes do PR
-6. **pr** — Abrir PR com resumo completo
+4. **security** — Fechar a checklist de seguranca do escopo (se houver)
+5. **docs** — Atualizar documentacao (se houver gaps)
+6. **review** — Self-review com `/code-review --fix` antes do PR
+7. **pr** — Abrir PR com resumo completo
+
+Em todas as camadas vale a mesma regra: **toda meta vem com invariantes**. Bater a metrica, fechar um achado de seguranca ou limpar codigo nunca justifica quebrar teste, consistencia de dado ou regra de negocio.
 
 ## Input — dois modos
 
@@ -25,7 +35,7 @@ O runner aceita qualquer identificador como `--task-id`. Detecte o modo pelo inp
 | Branch | `feat/PROJ-1234-descricao-curta` | `feat/add-csv-export` |
 | Commit | `feat(PROJ-1234): descricao` | `feat: descricao` (sem scope) |
 | Titulo do PR | `feat(PROJ-1234): titulo` | `feat: titulo` |
-| Linha do card no PR | `Card: <link do card>` | `Card: N/A (freeform)` |
+| Linha Jira no PR | `Jira: https://empresa.atlassian.net/browse/PROJ-1234` | `Jira: N/A (freeform)` |
 
 > Daqui pra frente, `<TASK_ID>` = ticket OU slug, e `<SCOPE>` = `(PROJ-1234)` no modo Jira ou **vazio** no freeform. Sempre respeite as convencoes de commit/branch da CLAUDE.md (hook valida).
 
@@ -34,7 +44,7 @@ O runner aceita qualquer identificador como `--task-id`. Detecte o modo pelo inp
 Este skill usa o **loop externo com fases** (ralph-runner.js):
 - Primeira iteracao roda AQUI (Claude interativo) — tem acesso a MCP, browser, Jira
 - O runner executa fases sequencialmente, cada uma com seu proprio prompt e completion criteria
-- Fases opcionais (perf, docs) sao puladas automaticamente se nao aplicaveis
+- Fases opcionais (perf, security, docs) sao puladas automaticamente se nao aplicaveis
 - Todo estado persiste em `.claude/ralph-state/<TASK_ID>/`
 
 ## Primeira Iteracao (interativa — VOCE FAZ ISSO AGORA)
@@ -44,7 +54,7 @@ Este skill usa o **loop externo com fases** (ralph-runner.js):
 **Modo Jira:**
 - Use browser MCP (ou Atlassian MCP / `gh`) para acessar o card
 - Extraia TODOS os criterios de aceite, descricao, comentarios, links
-- Identifique requisitos de performance (ex: "resposta < 200ms") e documentacao (ex: "atualizar Swagger")
+- Identifique requisitos de performance (ex: "resposta < 200ms"), de seguranca (ex: "so o dono acessa", "validar assinatura do webhook") e de documentacao (ex: "atualizar Swagger")
 
 **Modo Freeform — GATE OBRIGATORIO:**
 Ralph nao consegue loopar sem um alvo de conclusao testavel. Antes de criar qualquer state file:
@@ -70,6 +80,7 @@ Crie o diretorio: `.claude/ralph-state/<TASK_ID>/`
   { "name": "implement", "status": "pending", "maxIterations": 10, "completionPromise": "IMPLEMENT_DONE" },
   { "name": "test", "status": "pending", "maxIterations": 5, "completionPromise": "TESTS_DONE", "skipIf": "no_test_gaps" },
   { "name": "perf", "status": "pending", "maxIterations": 5, "completionPromise": "PERF_DONE", "skipIf": "no_perf_target" },
+  { "name": "security", "status": "pending", "maxIterations": 5, "completionPromise": "SECURITY_DONE", "skipIf": "no_security_scope" },
   { "name": "docs", "status": "pending", "maxIterations": 3, "completionPromise": "DOCS_DONE", "skipIf": "no_doc_gaps" },
   { "name": "review", "status": "pending", "maxIterations": 3, "completionPromise": "REVIEW_DONE" },
   { "name": "pr", "status": "pending", "maxIterations": 1, "completionPromise": "DONE" }
@@ -96,6 +107,17 @@ Crie o diretorio: `.claude/ralph-state/<TASK_ID>/`
 (se aplicavel — se NAO tiver target, a fase perf sera pulada)
 - Metrica: <nome> | Target: <valor> | Baseline: <a medir>
 
+## Security
+(inclua sempre que a task toca entrada externa, autorizacao, dado sensivel ou dependencia nova — se NAO tocar nada disso, omita e a fase security sera pulada)
+- [ ] Entrada nova validada no boundary por schema
+- [ ] Acesso a dado filtrado por tenant/usuario dono
+- [ ] Nenhum segredo ou PII em log/resposta
+- [ ] <achado especifico da task>
+
+## Invariantes (nao podem quebrar em nenhuma fase)
+- Suite de testes verde
+- <regras de negocio e contratos que a task toca>
+
 ## Documentation
 (se aplicavel — se NAO tiver gaps, a fase docs sera pulada)
 - [ ] JSDoc para funcoes publicas novas
@@ -113,7 +135,7 @@ Crie o diretorio: `.claude/ralph-state/<TASK_ID>/`
 Task: <titulo do card OU descricao do usuario>
 Modo: jira | freeform
 Tipo: implement (orchestrated)
-Fases: implement → test → perf → docs → review → pr
+Fases: implement → test → perf → security → docs → review → pr
 Inicio: <data/hora>
 ```
 
@@ -175,18 +197,44 @@ Implementacao e testes feitos. Agora otimize performance.
 3. Identifique bottlenecks no codigo implementado
 4. Aplique otimizacao
 5. Re-benchmark — comparar antes/depois
-6. Melhorou: commite perf<SCOPE>: <descricao>. Piorou/igual: reverta e tente outra abordagem
-7. Atualize journal.md com metricas antes/depois
+6. Melhorou E as invariantes do progress.md continuam valendo: commite perf<SCOPE>: <descricao>
+7. Piorou, igual ou quebrou invariante (teste, consistencia, regra de negocio): reverta e tente outra abordagem
+8. Atualize journal.md com metricas antes/depois
+
+Nao vale bater o target com atalho que viola invariante: cache servindo dado velho fora da tolerancia, validacao pulada, otimizacao que so acerta o caso do benchmark.
 
 ## Quando terminar
-Quando metrica atual <= target E testes continuam passando:
+Quando metrica atual <= target E testes continuam passando E invariantes intactas:
 - Output: <promise>PERF_DONE</promise>
 ```
 
-**prompt-docs.md** (fase 4 — documentacao):
+**prompt-security.md** (fase 4 — seguranca):
+```markdown
+Voce esta na FASE SECURITY da task <TASK_ID>.
+Implementacao, testes e perf feitos. Agora feche a checklist de seguranca.
+
+1. Leia o progress.md — secoes "Security" e "Invariantes"
+2. Pegue o proximo item [ ] de Security
+3. Escreva um teste que demonstra a falha (payload malicioso, acesso de outro tenant, segredo em log). Rode — deve FALHAR
+4. Corrija no ponto certo (boundary, acesso a dado, config). Rode — deve PASSAR
+5. Rode a suite completa — invariantes intactas
+6. Commite: fix<SCOPE>: <o que foi endurecido>   (sem descrever o exploit)
+7. Marque [x] e registre no journal o achado, a correcao e o teste que prova
+
+## Regras
+- Nunca marcar [x] sem teste ou comando que comprove
+- Nao desabilitar check, lint ou teste para passar
+- Achado fora do escopo da task vai para o journal como pendencia, sem corrigir
+
+## Quando terminar
+Quando todos os itens de Security estiverem [x] E testes verdes:
+- Output: <promise>SECURITY_DONE</promise>
+```
+
+**prompt-docs.md** (fase 5 — documentacao):
 ```markdown
 Voce esta na FASE DOCS da task <TASK_ID>.
-Implementacao, testes e perf feitos. Agora atualize documentacao.
+Implementacao, testes, perf e seguranca feitos. Agora atualize documentacao.
 
 1. Leia o progress.md — secao "Documentation"
 2. Para cada item pendente:
@@ -201,24 +249,25 @@ Quando todos os items em "Documentation" estiverem [x]:
 - Output: <promise>DOCS_DONE</promise>
 ```
 
-**prompt-review.md** (fase 5 — self-review antes do PR):
+**prompt-review.md** (fase 6 — self-review antes do PR):
 ```markdown
 Voce esta na FASE REVIEW da task <TASK_ID>.
-Implementacao, testes, perf e docs feitos. Faca self-review antes de abrir o PR.
+Implementacao, testes, perf, seguranca e docs feitos. Faca self-review antes de abrir o PR.
 
 1. Rode `/code-review high --fix` no diff da branch — caca bugs e aplica correcoes seguras no working tree
 2. Issues que o --fix nao resolveu sozinho: corrija manualmente, 1 por vez, rodando testes apos cada
-3. Rode a suite completa — tudo verde
-4. Confirme no progress.md que todos os criterios continuam [x]
-5. Se houve mudanca, commite: refactor<SCOPE>: address self-review findings
-6. Atualize journal.md com os findings e o que foi corrigido
+3. Se as skills `code-quality` e `verificar-entrega` estiverem instaladas, aplique as duas no diff (principios de codigo, sobras, config orfa, segredo)
+4. Rode a suite completa — tudo verde
+5. Confirme no progress.md que todos os criterios continuam [x] e as invariantes intactas
+6. Se houve mudanca, commite: refactor<SCOPE>: address self-review findings
+7. Atualize journal.md com os findings e o que foi corrigido
 
 ## Quando terminar
 Quando nao restar issue bloqueante E testes verdes:
 - Output: <promise>REVIEW_DONE</promise>
 ```
 
-**prompt-pr.md** (fase 6 — abrir PR):
+**prompt-pr.md** (fase 7 — abrir PR):
 ```markdown
 Voce esta na FASE PR da task <TASK_ID>.
 TUDO esta feito. Abra o PR final.
@@ -241,7 +290,10 @@ TUDO esta feito. Abra o PR final.
    - <testes adicionados>
    - Coverage: <N>%
 
-   Card: <modo Jira: link do card | freeform: N/A (freeform)>
+   ## Security
+   <itens de seguranca fechados, ou "fora do escopo desta task">
+
+   Jira: <modo Jira: https://empresa.atlassian.net/browse/PROJ-1234 | freeform: N/A (freeform)>
    EOF
    )"
    ```
@@ -265,11 +317,11 @@ node ~/.claude/scripts/ralph-runner.js \
 ```
 
 Informe ao usuario:
-- "Ralph Loop lancado em background com 6 fases: implement → test → perf → docs → review → pr"
+- "Ralph Loop lancado em background com 7 fases: implement → test → perf → security → docs → review → pr"
 - "Modo: <jira PROJ-1234 | freeform: add-csv-export>"
 - "Monitore com: `tail -f .claude/ralph-state/<TASK_ID>/output.log`"
 - "Cancele com: `/ralph-cancel`"
-- "Fases perf e docs sao puladas automaticamente se nao forem aplicaveis"
+- "Fases perf, security e docs sao puladas automaticamente se nao forem aplicaveis"
 
 ## Como o Runner Trabalha
 
@@ -291,17 +343,22 @@ Pipeline:
   │ Promise: PERF_DONE                               │
   └──────────────────────────────────────────────────┘
        │ ✅
-  ┌─ Fase 4: DOCS (max 3 iter, skip se sem gaps) ──┐
+  ┌─ Fase 4: SECURITY (max 5 iter, skip se sem escopo) ┐
+  │ Teste que falha → corrige → suite verde          │
+  │ Promise: SECURITY_DONE                           │
+  └──────────────────────────────────────────────────┘
+       │ ✅
+  ┌─ Fase 5: DOCS (max 3 iter, skip se sem gaps) ──┐
   │ JSDoc, Swagger, README                           │
   │ Promise: DOCS_DONE                               │
   └──────────────────────────────────────────────────┘
        │ ✅
-  ┌─ Fase 5: REVIEW (max 3 iter) ──────────────────┐
+  ┌─ Fase 6: REVIEW (max 3 iter) ──────────────────┐
   │ /code-review high --fix → corrige → testes verdes │
   │ Promise: REVIEW_DONE                             │
   └──────────────────────────────────────────────────┘
        │ ✅
-  ┌─ Fase 6: PR (1 iter) ──────────────────────────┐
+  ┌─ Fase 7: PR (1 iter) ──────────────────────────┐
   │ Abre PR com resumo do journal                    │
   │ Promise: DONE                                    │
   └──────────────────────────────────────────────────┘

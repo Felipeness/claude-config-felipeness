@@ -178,25 +178,18 @@ async function createLead(data: CreateLeadDto, idempotencyKey: string): Promise<
 ### Database Idempotency
 
 ```typescript
-// Idempotent: UPSERT (insert or update, same end state regardless of retries)
-await db
-  .insert(leads)
-  .values(data)
-  .onConflictDoUpdate({
-    target: leads.email,
-    set: { nome: data.nome, updatedAt: new Date() },
-  })
+// Idempotent: upsert (same end state on every retry)
+await pool.query(
+  `INSERT INTO leads (email, nome) VALUES ($1, $2)
+   ON CONFLICT (email) DO UPDATE SET nome = EXCLUDED.nome, updated_at = now()`,
+  [data.email, data.nome],
+)
 
-// Idempotent: state transitions with guards
-await db
-  .update(propostas)
-  .set({ status: "enviada" })
-  .where(
-    and(
-      eq(propostas.id, id),
-      eq(propostas.status, "rascunho"), // only transitions FROM rascunho
-    ),
-  )
+// Idempotent: state transition with a guard
+await pool.query(
+  `UPDATE propostas SET status = 'enviada' WHERE id = $1 AND status = 'rascunho'`,
+  [id],
+)
 ```
 
 ### Service Logic Idempotency
@@ -281,7 +274,7 @@ function enrichLeadForCreation(
 
 class LeadsService {
   async updateStatus(id: number, newStatus: LeadStatus, user: AuthUser) {
-    const lead = await this.repository.findById(id, user.tenant_id)
+    const lead = await this.repository.findById(id, user.imobiliaria_id)
     if (!lead) throw new NotFoundException("Lead not found")
 
     // Pure function decides — no I/O

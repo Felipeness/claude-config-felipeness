@@ -57,5 +57,7 @@ def io_em_laco(arq, a):
                  "await dentro de laço (N+1): busque em lote ou use join_all/buffer_unordered com limite")
 
 
+REGRAS = [linhas, bloqueio_em_async, io_em_laco]
+
 if __name__ == "__main__":
-    sys.exit(rodar([linhas, bloqueio_em_async, io_em_laco], "Rust"))
+    sys.exit(rodar(REGRAS, "Rust"))

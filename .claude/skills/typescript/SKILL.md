@@ -1,452 +1,109 @@
 ---
 name: typescript
-description: TypeScript/JavaScript standards for type-safe, maintainable code. Use when writing any TS/JS code including Node.js, React, NestJS.
-user_invocable: true
+description: TypeScript/JavaScript standards for type-safe, maintainable code. Use when writing any TS/JS code including Node.js (Fastify), React, Next.js, and existing NestJS services.
 ---
 
 # TypeScript/JavaScript Standards
 
-## Type Safety Fundamentals
+TS-specific rules only. Naming, control flow, errors, concurrency, logging, cache and tests: `code-quality`.
 
-- `strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` always enabled
-- Never use `any` -- use `unknown` with type guards or explicit types (HARD rule)
-- Never use `as` for type casting -- write narrowing/type guards instead (exception: test factories where casting simplifies setup)
-- Never use `!` non-null assertion -- handle undefined explicitly (HARD rule)
-- Prefer `satisfies` over type annotation when you want inference + validation
-- Prefer types over interfaces -- interfaces are for declaration merging only (rare)
-- Let the compiler infer response types whenever possible -- avoid redundant annotations
-- Aim for e2e type-safety: API to Database to UI
+## tsconfig
 
-```typescript
-// Bad
-const user = data as User;
-const name = user!.name;
-const value: any = getResponse();
+`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, `erasableSyntaxOnly` always on. TS 6+ defaults `types` to `[]`: list what the project needs (`["node"]`).
 
-// Good
-const user = parseUser(data); // returns User or throws
-const name = user?.name ?? 'unknown';
-const value: unknown = getResponse();
-if (isUser(value)) { /* narrowed */ }
+## Type safety
 
-// satisfies: inference + validation
-const config = {
-  port: 3000,
-  host: 'localhost',
-} satisfies ServerConfig; // infers literal types, validates shape
-```
-
-## Branded Types & Phantom Types
-
-- Use branded types to prevent primitive obsession: `UserId` cannot be assigned where `PostId` is expected
-- Pattern: `type UserId = string & { readonly __brand: 'UserId' }`
-- With Zod: `z.string().uuid().brand('UserId')`
-- With Effect Schema: `Schema.String.pipe(Schema.brand("UserId"))`
-- Use constructor functions that validate and brand in one step
+- HARD: no `any` (use `unknown` + guard) and no `!`
+- No `as`: write narrowing. Exceptions: brand constructors and test factories
+- `satisfies` to validate and keep inference. `type` over `interface` (interface only for declaration merging)
+- Filter nulls with a type predicate (`(x): x is NonNullable<T>`), not a cast
+- Let the compiler infer response types. End-to-end type safety: database to API to UI
 
 ```typescript
+const config = { port: 3000, host: 'localhost' } satisfies ServerConfig;
+
 type UserId = string & { readonly __brand: 'UserId' };
-type PostId = string & { readonly __brand: 'PostId' };
-
 const UserId = (id: string): UserId => {
   if (!isValidUuid(id)) throw new Error(`invalid user id: ${id}`);
-  return id as UserId; // `as` acceptable only in brand constructors
+  return id as UserId;
 };
-
-// Compile-time safety
-function getPost(userId: UserId, postId: PostId): Post { /* ... */ }
-getPost(postId, userId); // compile error -- swapped args caught
+// Zod: z.uuid().brand<'UserId'>()   Effect: Schema.String.pipe(Schema.brand('UserId'))
 ```
 
-## Discriminated Unions
+## Unions, matching, results
 
-- States that cannot coexist must be separate union members
-- Use `_tag` or `type` as discriminant field
-- Exhaustive matching via ts-pattern `.exhaustive()` or never assertion
-- Never use boolean flags for states -- `{ loading: boolean; error: Error | null; data: T | null }` is 8 possible states when only 3 are valid
+- States that cannot coexist are separate union members, discriminated by `_tag` or `type`
+- Exhaustive: ts-pattern `.exhaustive()` for nested patterns, `switch` + `assertNever` for simple unions. Never a `default` that swallows cases
+- Business errors: `Result`, or `Effect<Success, Error, Requirements>` in Effect code
 
 ```typescript
-// Bad: 8 possible states, only 3 valid
-type State = {
-  loading: boolean;
-  error: Error | null;
-  data: User | null;
-};
-
-// Good: exactly 3 states, impossible states irrepresentable
 type State =
   | { _tag: 'loading' }
   | { _tag: 'error'; error: AppError }
   | { _tag: 'success'; data: User };
 
-// Exhaustive matching
-import { match } from 'ts-pattern';
-
-const render = (state: State) =>
-  match(state)
-    .with({ _tag: 'loading' }, () => <Spinner />)
-    .with({ _tag: 'error' }, ({ error }) => <ErrorView error={error} />)
-    .with({ _tag: 'success' }, ({ data }) => <UserCard user={data} />)
-    .exhaustive();
-```
-
-## Result/Either Pattern
-
-- Business errors as typed return values, not exceptions
-- Exceptions only for system errors (unrecoverable)
-- Simple pattern: `type Result<T, E> = { ok: true; value: T } | { ok: false; error: E }`
-- For Effect users: `Effect<Success, Error, Requirements>`
-
-```typescript
 type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 
-type CreateUserError =
-  | { _tag: 'email_taken'; email: string }
-  | { _tag: 'invalid_domain'; domain: string };
-
-function createUser(input: CreateUserInput): Result<User, CreateUserError> {
-  if (emailExists(input.email)) {
-    return { ok: false, error: { _tag: 'email_taken', email: input.email } };
-  }
-  return { ok: true, value: persistUser(input) };
-}
-
-// Caller handles all cases explicitly
-const result = createUser(input);
-if (!result.ok) {
-  return match(result.error)
-    .with({ _tag: 'email_taken' }, (e) => conflict(`email ${e.email} already registered`))
-    .with({ _tag: 'invalid_domain' }, (e) => badRequest(`domain ${e.domain} not allowed`))
-    .exhaustive();
-}
-```
-
-## Parse Don't Validate (Zod / Effect Schema)
-
-- Validate at system boundaries (API input, env vars, external data)
-- Return parsed typed objects, not booleans
-- Trust validated types internally -- no re-validation in deeper layers
-- Zod v4: 14x faster, Standard Schema compatible
-- Effect Schema: bidirectional (encode + decode), branded types built-in
-
-```typescript
-// Bad: validates but returns boolean, type stays unknown
-function isValidUser(data: unknown): boolean { /* ... */ }
-
-// Good: parses and returns typed object or throws
-const CreateUserInput = z.object({
-  email: z.string().email(),
-  name: z.string().min(1).max(100),
-  role: z.enum(['admin', 'user'] as const),
-});
-type CreateUserInput = z.infer<typeof CreateUserInput>;
-
-// At the boundary
-const input = CreateUserInput.parse(req.body); // typed, safe
-// Internally: trust the type, no re-validation
-```
-
-## Modern TS Features (5.8+)
-
-- `using` / `await using` for resource cleanup (`Symbol.dispose`)
-- `satisfies` for type-safe inference without widening
-- `const` type parameters for literal inference
-- `NoInfer<T>` to prevent unwanted inference in generics
-- `erasableSyntaxOnly` for Node.js native TS execution compatibility (enums break this)
-
-```typescript
-// using: automatic cleanup
-await using connection = await db.connect();
-// connection.dispose() called automatically at end of scope
-
-// const type parameters: literal inference
-function createRoute<const T extends readonly string[]>(paths: T): T {
-  return paths;
-}
-const routes = createRoute(['/home', '/about']); // type: readonly ['/home', '/about']
-
-// NoInfer: prevent unwanted inference
-function createFSM<S extends string>(initial: S, transitions: Record<S, NoInfer<S>[]>) { /* ... */ }
-```
-
-## as const Objects > Enums
-
-- Enums generate runtime code, have reverse mapping surprises, and break `erasableSyntaxOnly`
-- `as const` objects are tree-shakeable, transparent, and work with native TS execution
-- Pattern: define object, extract type from values
-
-```typescript
-// Bad: TypeScript enum
-enum Status { Active = 'active', Inactive = 'inactive' }
-
-// Good: as const object
-const Status = {
-  Active: 'active',
-  Inactive: 'inactive',
-} as const;
-type Status = typeof Status[keyof typeof Status]; // 'active' | 'inactive'
-
-// Usage is identical
-function isActive(status: Status): boolean {
-  return status === Status.Active;
-}
-```
-
-## Exhaustive Matching
-
-- ts-pattern `.exhaustive()` for complex matching with nested patterns
-- Switch + never assertion for simple discriminated unions
-- Always handle all union members -- never use `default` to swallow unknown cases
-
-```typescript
-// Simple: never assertion in switch
 function assertNever(value: never): never {
   throw new Error(`unhandled case: ${JSON.stringify(value)}`);
 }
-
-function handleAction(action: Action): void {
-  switch (action._tag) {
-    case 'create': return handleCreate(action);
-    case 'update': return handleUpdate(action);
-    case 'delete': return handleDelete(action);
-    default: assertNever(action); // compile error if a case is missing
-  }
-}
 ```
 
-## Imports & Modules
+## Boundaries (Zod 4 / Effect Schema)
 
-- Direct imports from source file > barrel files (tree-shaking, no circular deps)
-  - Exception: boundary of a published package/lib where barrel file IS the API surface
-- Named exports > default exports (except Next.js pages/layouts that require default)
-- `verbatimModuleSyntax` for clean ESM/CJS separation
-- Use `.js` extension in imports for Node.js native TS execution
-- Do not create index files only for re-exports
+- Parse, don't validate: API input, env, external responses. No re-validation deeper
+- Zod 4: `z.email()`, `z.uuid()`, `z.url()` (the `z.string().email()` form is deprecated); format errors with `z.flattenError(error)`
+- Effect Schema when you need encode and decode
 
-```typescript
-// Bad: barrel file import
-import { UserService, UserRepository } from './user';
+## Language features
 
-// Good: direct imports
-import { UserService } from './user/user.service.js';
-import { UserRepository } from './user/user.repository.js';
-```
+- `as const` objects, never `enum`: `type Status = (typeof Status)[keyof typeof Status]`
+- `await using` for cleanup (calls `[Symbol.asyncDispose]`), `using` for sync (`Symbol.dispose`)
+- `const` type parameters for literal inference, `NoInfer<T>` to block a site from inferring
+- Template literal, mapped and conditional types to keep types DRY
+- `Record<string, T>` for dynamic keys; `Map` for frequent adds and deletes
+- `readonly` / `ReadonlyArray<T>` on exposed data. Unused vars start with `_` or go away
+- `.map/.filter` over loops; `for...of` or generators for early break, accumulated state or large datasets. Profile before optimizing; on a hot path, do not chain `.filter().map()`
 
-## Utility Patterns
+## Imports and naming
 
-- `Record<string, T>` for dynamic key objects (never plain object type)
-- `Map` for runtime key-value when keys are dynamic -- better perf than object for frequent additions/deletions
-- `Readonly<T>` / `ReadonlyArray<T>` / `readonly` for immutable interfaces
-- Template literal types for type-safe string patterns
-- Conditional types and mapped types for DRY type definitions
-- Unused vars should start with `_` (or be removed entirely)
+- Import from the source file. No barrels or re-export index files (except a published package's public API)
+- Named exports (default only where the framework requires it: Next.js, Expo Router)
+- Extensions under Node native TS execution: import `./file.ts` (`allowImportingTsExtensions` or `rewriteRelativeImportExtensions`). `.js` only when `tsc` output is what runs under `nodenext`
+- `camelCase` values, `PascalCase` types, `SNAKE_CAPS` constants, `kebab-case` files
+- `users`, not `userList`. No `Manager`/`Helper` suffix. No over-long names. Magic strings and numbers become constants
 
-```typescript
-// Template literal types
-type EventName = `on${Capitalize<'click' | 'hover' | 'focus'>}`;
-// 'onClick' | 'onHover' | 'onFocus'
+## Errors and async
 
-// Mapped types for DRY
-type Nullable<T> = { [K in keyof T]: T[K] | null };
-type UpdateInput<T> = Partial<Omit<T, 'id' | 'createdAt'>>;
-```
-
-## Error Handling
-
-- try/catch only at system boundaries -- not wrapping every function
-- Custom error classes extend `Error` with typed `code` field for programmatic handling
-- Error context without "failed to" stacking: `"create user: ${cause}"`
-- Always re-throw or handle -- empty catch blocks are forbidden (HARD rule)
-- Never engulf errors silently
+- Custom errors extend `Error` with a typed `code`. No constructor parameter properties (`erasableSyntaxOnly` rejects them). Empty `catch` is forbidden (HARD)
+- `Promise.all` for independent work, `allSettled` when partial failure is fine
+- HARD: `p-limit` (or Effect `concurrency`) for N items; explicit timeout on every external call
+- Cancellation: `AbortSignal`; `AbortSignal.timeout(ms)` instead of `setTimeout` + `clearTimeout`
 
 ```typescript
 class AppError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly cause?: unknown,
-  ) {
-    super(message);
+  readonly code: string;
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'AppError';
+    this.code = code;
   }
 }
+throw new AppError('USER_CREATE', `create user ${user.id}`, { cause });
 
-// Context without stacking "failed to"
-try {
-  await db.insert(user);
-} catch (cause) {
-  throw new AppError('USER_CREATE', `create user ${user.id}: ${cause}`, cause);
-}
-```
-
-## Async Patterns
-
-- `Promise.all` for independent operations (never sequential await for independent work)
-- `Promise.allSettled` when partial failure is acceptable
-- `p-limit` for bounded parallelism -- never unbounded `Promise.all` with N items (HARD rule)
-- `AbortController` for cancellation in long operations
-- Always set explicit timeouts on external calls -- never trust lib defaults (HARD rule)
-
-```typescript
-// Bad: sequential when independent
-const users = await getUsers();
-const posts = await getPosts();
-
-// Good: parallel
-const [users, posts] = await Promise.all([getUsers(), getPosts()]);
-
-// Good: bounded parallelism for N items
-import pLimit from 'p-limit';
 const limit = pLimit(5);
-const results = await Promise.all(
-  items.map((item) => limit(() => processItem(item))),
-);
-
-// Good: timeout on external call
-const controller = new AbortController();
-const timeout = setTimeout(() => controller.abort(), 5000);
-try {
-  const response = await fetch(url, { signal: controller.signal });
-} finally {
-  clearTimeout(timeout);
-}
+await Promise.all(items.map((item) => limit(() => processItem(item))));
 ```
 
-## Code Structure & Naming
+## Node backend defaults (details: `fastify` skill)
 
-- Always use early return + guard clauses -- happy path at the end, minimal indentation
-- Nesting max 2 levels -- extract function at the 3rd
-- Hash maps/strategy maps > switch/if-else chains -- extensible, testable
-- Functions < 20 lines, max 3 parameters (use object if more) -- heuristic, not law
-- Descriptive names > comments: `retryAfterMs` > `timeout`, `userPayments` > `data`
-- Don't abbreviate; use descriptive names
-- Comments only for WHY, never WHAT
+- New service: Fastify, functional, Effect-TS, `Layer`s, no OO classes, no DI container. NestJS only where it already exists (`nestjs` skill); Express only legacy
+- Architecture per service: Vertical Slice for many use cases, Hexagonal for a rich domain with several inputs and outputs
+- Driver directly, no ORM/ODM: parameterized `pg` or official `mongodb`, Zod in and out, never concatenate values. PostgreSQL by default
+- HTTP with `ky` (one instance per destination, `timeout` + `retry`). No Axios, no scattered `fetch`
+- `amqplib` for work queues, `@confluentinc/kafka-javascript` for streams, SQS on AWS. Idempotent consumers, ack after processing
 
-```typescript
-// Bad: nested, hard to follow
-function processOrder(order: Order) {
-  if (order.status === 'pending') {
-    if (order.items.length > 0) {
-      if (order.total > 0) {
-        // process...
-      }
-    }
-  }
-}
+## Tests and tooling
 
-// Good: guard clauses, flat
-function processOrder(order: Order) {
-  if (order.status !== 'pending') return;
-  if (order.items.length === 0) return;
-  if (order.total <= 0) return;
-
-  // happy path: process...
-}
-
-// Good: strategy map > switch chain
-const handlers: Record<OrderStatus, (order: Order) => void> = {
-  pending: processPending,
-  confirmed: processConfirmed,
-  shipped: processShipped,
-  delivered: processDelivered,
-};
-
-handlers[order.status](order);
-```
-
-## Naming Conventions
-
-- `SNAKE_CAPS` for constants: `MAX_RETRY_COUNT`
-- `camelCase` for functions and variables: `getUserById`
-- `PascalCase` for types, interfaces, classes: `UserService`
-- `kebab-case` for files: `user-service.ts`
-- Avoid redundant names: `users` not `userList`
-- Avoid suffixes like Manager, Helper unless essential
-- Avoid over-long names: `retryCount` over `maximumNumberOfTimesToRetryBeforeGivingUp`
-- Magic strings/numbers: extract to named constants
-
-## Immutability & Functional Style
-
-- `const` / `readonly` by default -- mutability is opt-in
-- Declarative > imperative: `.map/.filter/.reduce` > `for` loops
-- Composition > inheritance -- always (except Liskov genuine or framework requirement like `extends Error`)
-- Funções puras for business logic, side effects isolated at the edges (Functional Core / Imperative Shell)
-- CQS: query OR command, never both (exception: atomic ops like `pop`, `getOrCreate`, `compareAndSwap`)
-
-```typescript
-// Bad: mutation
-const active: User[] = [];
-for (const user of users) {
-  if (user.isActive) active.push(user);
-}
-
-// Good: declarative
-const active = users.filter((user) => user.isActive);
-
-// Complex conditions: extract to named predicate
-const isEligibleForPromotion = (user: User): boolean =>
-  user.isActive && user.tenure > 2 && user.performance === 'excellent';
-
-const promoted = users.filter(isEligibleForPromotion);
-```
-
-## Testing
-
-- Vitest over Jest (NestJS 11 default, faster, better ESM support)
-- Test naming: 3rd person verbs describing behavior, no "should" -- `createsUserWithValidEmail`, `rejectsInvalidPayment`
-- Test location: colocated with source (`.test.ts` beside `.ts`), not in `__tests__/`
-- Table-driven tests for input/output variations -- eliminates copy-paste
-- Property-based testing with `@fast-check/vitest` for invariants (financial calcs, serialization roundtrips)
-- Integration > Unit for services. Unit only for pure functions with complex business logic
-- Testcontainers for real DB in integration tests -- zero shared state
-- Mock what you don't control (external APIs, clocks), fake what you control (repos with in-memory impl). Never mock what you're testing
-
-```typescript
-// Table-driven test
-it.each([
-  { input: 'valid@email.com', expected: true },
-  { input: 'no-at-sign', expected: false },
-  { input: '', expected: false },
-  { input: 'a@b.c', expected: true },
-])('validatesEmail($input) returns $expected', ({ input, expected }) => {
-  expect(isValidEmail(input)).toBe(expected);
-});
-
-// Property-based test
-test.prop([fc.integer(), fc.integer()])('addition is commutative', (a, b) => {
-  expect(add(a, b)).toBe(add(b, a));
-});
-```
-
-## Performance
-
-- Avoid unnecessary intermediate arrays: chaining `.filter().map()` creates 2 arrays
-- Use `for...of` when you need early break with accumulated state
-- Lazy evaluation with generators/iterators for large datasets
-- No N+1 queries -- batch fetch, not loop fetch
-- No queries without LIMIT/pagination -- `SELECT *` without limit is a production bomb
-- Profile before optimizing -- premature optimization is the root of all evil
-
-## Logging & Observability
-
-- Log levels as contract: ERROR = pages someone, WARN = investigate eventually, INFO = business event, DEBUG = dev context
-- JSON structured with `requestId`, `userId`, `operation`, `durationMs`
-- Never log PII, tokens, or passwords
-
-## Cache Strategy
-
-- Cache keys named by the query they replace, not by entity
-- TTL: short for volatile data, long for reference data, indefinite with explicit invalidation for aggregates
-
-## NestJS Specific
-
-- Use query-builders (Prisma, Drizzle, TypeORM query builder) instead of raw SQL for type-safety and injection protection
-- Composition via modules/providers -- avoid deep inheritance chains
-- Guards, interceptors, pipes at the boundary -- trust validated data internally
-- Custom decorators for cross-cutting concerns (auth, tenant, tracing)
-
-## Tooling
-
-- Use pre-commit hooks for linting/formatting/dead-code removal
-- ESLint + Prettier (or Biome for unified lint+format)
-- `verbatimModuleSyntax` in tsconfig for clean import types
+- Vitest, `.test.ts` beside the source. `it.each` for tables, `@fast-check/vitest` for invariants, Testcontainers for real databases, zero shared state
+- Biome replaces ESLint + Prettier (`biome ci` in the pipeline). Pre-commit hooks for lint, format and dead code

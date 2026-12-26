@@ -1,10 +1,12 @@
 ---
 name: nestjs
-description: NestJS standards for type-safe, maintainable backend services. Use when writing NestJS controllers, services, modules, guards, interceptors, or microservices.
+description: NestJS standards for services that ALREADY use NestJS. Use when writing or changing NestJS controllers, services, modules, guards, interceptors, or microservices in an existing Nest codebase. New Node services use Fastify in functional style, see the `fastify` skill.
 user_invocable: true
 ---
 
 # NestJS Standards
+
+> Scope: existing NestJS services only. A new Node service does not start in NestJS: it is Fastify in functional style (`fastify` skill). Do not migrate a working Nest service just to follow the standard.
 
 Build NestJS services that scream the domain, not the framework. Type-safe, testable, observable.
 
@@ -493,10 +495,8 @@ describe('PaymentCommandService', () => {
 
   it('rejects duplicate idempotency key', async () => {
     const input = buildCreatePaymentInput({ idempotencyKey: 'key-1' })
-    await service.create(input)
-
-    const result = await service.create(input)
-    expect(result.id).toBe(result.id) // same payment returned
+    const [first, second] = [await service.create(input), await service.create(input)]
+    expect(second.id).toBe(first.id) // same payment returned
   })
 })
 ```
@@ -512,7 +512,6 @@ describe('POST /payments', () => {
     }).compile()
 
     app = module.createNestApplication()
-    app.useGlobalPipes(new ZodValidationPipe(CreatePaymentSchema))
     await app.init()
   })
 
@@ -548,23 +547,6 @@ const app = await NestFactory.create<NestFastifyApplication>(
   AppModule,
   new FastifyAdapter(),
 )
-```
-
-### Lazy-Loaded Modules
-For large apps, defer module initialization:
-```typescript
-@Module({})
-export class AppModule {
-  configure(consumer: MiddlewareConsumer) {}
-}
-
-// In router module
-const AdminModule = () => import('./admin/admin.module').then((m) => m.AdminModule)
-
-@Module({
-  imports: [RouterModule.register([{ path: 'admin', module: AdminModule }])],
-})
-export class AppRoutingModule {}
 ```
 
 ### Connection Pooling
@@ -627,44 +609,11 @@ export class HealthController {
 }
 ```
 
-## NestJS 11 Specifics
+## Version Notes
 
-### SWC as Default Compiler
-NestJS 11 uses SWC by default for faster builds. Ensure `@swc/core` and `@swc/cli` are in devDependencies.
-
-### Vitest as Default Test Runner
-NestJS 11 defaults to Vitest. Use `@nestjs/testing` with Vitest conventions:
-```typescript
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { Test } from '@nestjs/testing'
-```
-
-### JSON Logging via ConsoleLogger
-```typescript
-const app = await NestFactory.create(AppModule, {
-  logger: new ConsoleLogger({ json: true, logLevels: ['log', 'warn', 'error'] }),
-})
-```
-
-### Bootstrap without AppModule
-For microservices that don't need the full HTTP stack:
-```typescript
-const app = await NestFactory.createMicroservice(OrdersModule, {
-  transport: Transport.RMQ,
-  options: { urls: [rmqUrl], queue: 'orders' },
-})
-await app.listen()
-```
-
-### unwrap() on Microservice Clients
-NestJS 11 adds `unwrap()` for cleaner error handling on client proxies:
-```typescript
-const result = await this.billingClient
-  .send('billing.charge', payload)
-  .pipe(timeout(5000))
-  .toPromise()
-  .then(unwrap) // throws typed error instead of silent failure
-```
+- Check the major in `package.json` first. NestJS 12 ships core packages as ESM; new ESM projects use Vitest, CommonJS ones use Jest. Do not switch an existing project's runner or module system as a side effect
+- `client.unwrap<T>()` (11+) returns the underlying driver instance. It is not error handling
+- Consume a `ClientProxy` observable with `firstValueFrom` + `timeout`. `.toPromise()` is deprecated
 
 ## Anti-Patterns to Avoid
 

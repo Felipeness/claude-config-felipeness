@@ -41,7 +41,7 @@ Standards for building type-safe, resilient APIs and webhook systems.
 ```typescript
 // Always validate at the boundary with Zod
 const CreateUserSchema = z.object({
-  email: z.string().email(),
+  email: z.email(),
   name: z.string().min(2).max(100),
 })
 
@@ -73,8 +73,7 @@ type ApiError = {
 
 ### Receiving Webhooks
 - Always verify signatures (HMAC, shared secret)
-- Return `200` immediately, process async
-- Store raw payload before processing
+- Persist the raw payload, then return `2xx`, then process async (never ack what is not stored)
 - Implement idempotency (deduplicate by event ID)
 
 ### Sending Webhooks
@@ -114,7 +113,7 @@ type WebhookEvent<T> = {
 ## Inter-Service Communication
 
 ### Patterns
-- Use typed HTTP clients (got, axios with interceptors)
+- `ky`, one configured instance per destination. No Axios, no scattered `fetch`
 - Centralize base URL and auth config
 - Add request/response logging with correlation IDs
 - Set timeouts per service (don't use defaults)

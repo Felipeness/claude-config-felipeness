@@ -25,6 +25,30 @@ Refactoring changes structure, never behavior. If behavior changes, it's a featu
 - Multiple things at once
 - During a feature implementation (separate commits)
 
+## Compare Before and After
+
+A green suite only proves the cases someone wrote. Before editing, list for each function whose code will change:
+
+- **STAYS THE SAME:** inputs whose output and error cannot change.
+- **MAY CHANGE:** inputs where the change is the goal. In a refactoring this list is empty.
+
+Always cover: missing value vs `0`, `''`, `null` and `false`; default parameters; ties in sorting; error type and message; a list that became an iterator; a removed parameter that is now ignored.
+
+Each item becomes one case in a probe, a small script that prints one JSON line per case. Write the probe **before** the refactoring and never edit it afterwards to make it pass:
+
+```js
+// src/price.probe.mjs, kept out of the commit
+import { discount } from './price.mjs'
+for (const [caso, args] of Object.entries({ 'no max': [100], 'max 0': [100, 0] }))
+  console.log(JSON.stringify({ caso, saida: discount(...args) }))
+```
+
+```bash
+node ~/.claude/skills/refactoring/scripts/comparar.mjs --base origin/main --sonda src/price.probe.mjs -- node src/price.probe.mjs
+```
+
+It runs the probe on the base and on your version and prints what differs. Exit 0 is the only "same". Every `MUDOU` is either on the MAY CHANGE list or a bug. Convert `Map`, `Set`, `Date`, `NaN` and `undefined` to text, since JSON drops them. No database and no network in the probe. Skip it for screens, config, renames and plain CRUD.
+
 ## Safe Refactoring Patterns
 
 ### Extract Function

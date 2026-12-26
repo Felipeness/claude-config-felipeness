@@ -71,13 +71,8 @@ Systematic approach to finding and fixing bugs. Stop guessing, start proving.
 When logging errors for debugging:
 ```typescript
 // Good: context + error + state
-logger.error('Payment failed', {
-  userId,
-  amount,
-  provider: 'stripe',
-  error: err.message,
-  stack: err.stack,
-})
+// pino: object first; `err` keeps message and stack
+logger.error({ userId, amount, provider: 'stripe', err }, 'Payment failed')
 
 // Bad: useless
 console.log('error', e)

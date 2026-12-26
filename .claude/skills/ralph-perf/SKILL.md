@@ -72,6 +72,11 @@ Crie o diretorio: `.claude/ralph-state/perf-<descricao-slug>/`
 - [ ] Bottleneck 2: <descricao> — impacto estimado: <N>ms/<N>KB
 - [ ] ...
 
+## Invariantes (nao podem quebrar)
+- Suite de testes verde
+- Consistencia de dado: <ex: leitura reflete escrita em ate 5 min>
+- Regras de negocio: <listar as que o escopo toca>
+
 ## Otimizacoes Aplicadas
 (sera preenchido conforme as iteracoes)
 
@@ -124,19 +129,21 @@ Target: <metrica> < <valor alvo>
 - **I/O**: caching (Redis), CDN, compression
 - **CPU**: algoritmo melhor, worker threads, evitar regex em hot path
 
-3. Se otimizacao MELHOROU: commite perf(<scope>): <o que otimizou>
-4. Se otimizacao NAO MELHOROU ou PIOROU:
+3. Rode a suite e confira as invariantes do progress.md
+4. Se otimizacao MELHOROU E as invariantes continuam valendo: commite perf(<scope>): <o que otimizou>
+5. Se otimizacao NAO MELHOROU, PIOROU ou quebrou invariante:
    - Reverta
    - Registre no journal (tentativa falha — importante para nao repetir)
-5. Atualize progress.md com medicao atual
-6. Se metrica atual <= target E testes passam:
+6. Atualize progress.md com medicao atual
+7. Se metrica atual <= target E testes passam E invariantes intactas:
    - Output: <promise>DONE</promise>
 
 ## Regras
 - SEMPRE medir antes e depois — nunca assumir que melhorou
 - Usar o MESMO benchmark command (comparacao justa)
 - Nao sacrificar legibilidade por micro-otimizacoes
-- Se uma otimizacao quebra testes: reverta
+- Se uma otimizacao quebra testes ou invariantes: reverta
+- Nao bater o target com atalho: cache servindo dado velho fora da tolerancia, validacao pulada, otimizacao que so acerta o caso do benchmark
 - Registre cada tentativa no journal (sucesso ou falha)
 ```
 

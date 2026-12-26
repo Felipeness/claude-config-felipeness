@@ -1,6 +1,6 @@
 ---
 name: constitution
-description: Create or validate per-project constitution (non-negotiable principles). Auto-invoked before brainstorming when no constitution exists. Defines architectural and domain constraints that brainstorming, writing-plans, and pre-implementation-audit check against.
+description: Create or validate per-project constitution (non-negotiable principles). Optional: use when the user asks for project principles. Defines architectural and domain constraints that brainstorming, writing-plans, and pre-implementation-audit check against.
 ---
 
 # Project Constitution
@@ -11,8 +11,7 @@ Unlike CLAUDE.md (global coding standards), a constitution is **project-specific
 
 ## When Triggered
 
-- Automatically before brainstorming (via hook reminder) if no constitution exists
-- Manually via `/constitution` to create or update
+- Only when asked: `/constitution` to create or update. A project without one is fine
 
 ## Process
 
@@ -37,7 +36,7 @@ Unlike CLAUDE.md (global coding standards), a constitution is **project-specific
    - What are the operational non-negotiables? (uptime SLA, latency budget, data residency)
 
 3. **Generate constitution** following the template below
-4. **Save to** `docs/superpowers/constitution.md`
+4. **Save to** `docs/principios.md`
 5. **Commit**: `chore: add project constitution`
 
 ### If constitution exists
@@ -109,8 +108,7 @@ Unlike CLAUDE.md (global coding standards), a constitution is **project-specific
 This document is consumed by:
 - **brainstorming** — spec self-review checks spec doesn't violate principles
 - **writing-plans** — plan self-review checks tech decisions against constraints
-- **pre-implementation-audit** — cross-references all artifacts against constitution
-- **phase-gate** — constitution compliance is a checklist item in both gates
+- **pre-implementation-audit** — checks the plan against principles that block
 
 ## Rules
 

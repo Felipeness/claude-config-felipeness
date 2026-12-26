@@ -19,13 +19,11 @@ Make systems debuggable in production. If you can't observe it, you can't fix it
 Always use structured JSON logs, never plain strings:
 ```typescript
 // Good: structured, searchable, filterable
-logger.info('Payment processed', {
-  userId: 'u_123',
-  amount: 5000,
-  currency: 'BRL',
-  provider: 'stripe',
-  durationMs: 340,
-})
+// pino: object first, message second. The other way round, pino drops the object
+logger.info(
+  { userId: 'u_123', amount: 5000, currency: 'BRL', provider: 'stripe', durationMs: 340 },
+  'Payment processed',
+)
 
 // Bad: unstructured, unsearchable
 console.log(`Payment of 5000 processed for user u_123`)
@@ -58,7 +56,7 @@ console.log(`Payment of 5000 processed for user u_123`)
 const correlationId = req.headers['x-correlation-id'] || crypto.randomUUID()
 
 // Include in all logs
-logger.info('Processing webhook', { correlationId, eventType })
+logger.info({ correlationId, eventType }, 'Processing webhook')
 
 // Forward to downstream services
 await httpClient.post(url, payload, {
@@ -114,13 +112,13 @@ function withMonitoring<T>(
   return fn()
     .then(result => {
       const durationMs = performance.now() - start
-      logger.info(`${operationName} completed`, { durationMs })
+      logger.info({ operationName, durationMs }, 'operation completed')
       metrics.histogram(`${operationName}.duration`, durationMs)
       return result
     })
     .catch(error => {
       const durationMs = performance.now() - start
-      logger.error(`${operationName} failed`, { durationMs, error: error.message })
+      // no log here: the edge logs once, with the cause
       metrics.increment(`${operationName}.errors`)
       throw error
     })

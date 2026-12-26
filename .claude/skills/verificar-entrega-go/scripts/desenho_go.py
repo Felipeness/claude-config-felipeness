@@ -54,5 +54,7 @@ def cqs(arq, a):
                          f"{arq.path}:{f['ini'] + 1} {f['nome']}")
 
 
+REGRAS = [linhas, goroutine_solta, io_em_laco, cqs]
+
 if __name__ == "__main__":
-    sys.exit(rodar([linhas, goroutine_solta, io_em_laco, cqs], "Go"))
+    sys.exit(rodar(REGRAS, "Go"))

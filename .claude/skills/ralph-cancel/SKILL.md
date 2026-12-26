@@ -11,10 +11,10 @@ Para qualquer Ralph Loop ativo no projeto atual.
 
 ### 1. Verificar loops ativos
 
-Procure por runners ativos em `.claude/ralph-state/`:
+Procure por runners ativos em `.claude/ralph-state/` e `.claude/guideline-state/`:
 
 ```bash
-ls .claude/ralph-state/*/runner.pid 2>/dev/null
+ls .claude/ralph-state/*/runner.pid .claude/guideline-state/*/runner.pid 2>/dev/null
 ```
 
 Tambem verifique o legado:
@@ -29,7 +29,7 @@ Para cada runner ativo:
 1. Leia o `config.json` para obter task type e task id
 2. Leia o `journal.md` para resumo do progresso
 3. Leia o `progress.md` para status do checklist
-4. Mate o processo:
+4. Mate o processo (para tasks `guideline` e `guideline-jira`, troque `ralph-state` por `guideline-state` nos comandos abaixo):
    ```bash
    kill $(cat .claude/ralph-state/<task-id>/runner.pid) 2>/dev/null
    ```

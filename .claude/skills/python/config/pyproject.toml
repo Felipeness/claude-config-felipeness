@@ -1,0 +1,39 @@
+# Copie os blocos para o pyproject.toml do projeto. Repositório que já tem config: some regra, não troque a dele.
+[project]
+name = "nome-do-servico"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=9.2", "ruff>=0.17", "pyright>=1.1.414"]
+
+[tool.uv]
+package = false
+# Versão publicada há menos de 7 dias não entra: é a janela em que pacote sequestrado costuma ser derrubado.
+exclude-newer = "7 days"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# extend-select soma às regras padrão (413 no 0.17). `select` joga as padrão fora.
+extend-select = ["ANN", "ASYNC", "DTZ", "FAST", "PGH", "RUF006", "S113", "T20", "TID251", "TRY400"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.cast".msg = "estreite com isinstance ou valide com pydantic"
+
+[tool.ruff.lint.per-file-ignores]
+"*_test.py" = ["ANN"]
+"scripts/*" = ["T20"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+
+[tool.pytest]
+strict = true
+addopts = ["-ra"]
+pythonpath = ["."]
+testpaths = ["app"]
+python_files = ["*_test.py"]
+filterwarnings = ["error"]

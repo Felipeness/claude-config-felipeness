@@ -143,7 +143,7 @@ Quando o achado vier de criterio de aceite do Jira, cite o criterio dentro da fr
 de rotular o comentario:
 
 ```
-Isso derruba o criterio "usuario recebe confirmacao por email" do PROJ-1234: o envio so
+Isso derruba o criterio "usuario recebe confirmacao por email" do ABC-1234: o envio so
 acontece no caminho feliz, e o catch mais abaixo engole a falha sem retentar.
 ```
 

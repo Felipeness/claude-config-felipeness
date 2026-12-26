@@ -409,12 +409,26 @@ func BuildIDs(n int) []string {
 }
 ```
 
+## When to Choose Go
+
+- Network and infrastructure services, CLIs, workers, gateways, DevOps tooling: concurrency and a small footprint are requirements, shipped as a single binary
+- Not for business CRUD consumed by a TypeScript frontend, unless the contract is generated from OpenAPI and the team already masters Go
+- One service, one language
+
+## Libraries
+
+- HTTP with the standard library `net/http`. Add a router only when the standard library is not enough
+- Logging with `log/slog`, JSON, one line per event
+- PostgreSQL with `pgx`, MongoDB with the official `mongo-driver`, RabbitMQ with `amqp091-go`, Kafka with `franz-go`
+- Testcontainers for database and broker in integration tests
+- Service architecture is chosen per service: Vertical Slice (feature folders under `internal/`) or Hexagonal for a rich domain with several inputs and outputs
+
 ## Tooling
 
 - `gofmt`/`goimports` on save, non-negotiable — there is no style debate to have, the formatter settles it.
 - `go vet` catches real bugs (printf arg mismatches, lock copying, unreachable code) — run it in CI, always.
 - `staticcheck` (standalone binary, not just golangci-lint's bundled reimplementation) for deeper static analysis — deprecated API usage, ineffective assignments, simplifications.
-- `golangci-lint` as the CI aggregator — start from `default: none` and enable a deliberate, small set (`govet`, `staticcheck`, `errcheck`, `gosimple`, `unused`, `ineffassign`) rather than "enable everything," which drowns real findings in noise.
+- `golangci-lint` v2 for lint and format (`golangci-lint fmt --diff` fails on drift), as the CI aggregator — start from `default: none` and enable a deliberate, small set (`govet`, `staticcheck`, `errcheck`, `gosimple`, `unused`, `ineffassign`) rather than "enable everything," which drowns real findings in noise.
 - `govulncheck` in CI to scan for known vulnerabilities in the actual call graph, not just "a vulnerable package exists somewhere in go.sum."
 - Pin the toolchain via the `go` directive in `go.mod` so CI, local dev, and the Dockerfile's base image agree on the minimum language version.
 

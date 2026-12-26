@@ -1,240 +1,120 @@
 ---
 name: guidelines
-description: Guideline-driven development workflow. Use quando o usuario quer resolver um problema/feature/refactor SEM card Jira — apenas com prompt livre. Diferente de SDD (spec-driven), trabalha de forma dialogica e iterativa, em blocos pequenos, com checklist verificavel e journal de historico. Input — descricao do problema + boa pratica/principio a aplicar.
+description: Use em todo pedido que muda código, do ajuste de um commit à tarefa de vários dias, como bug, opção nova, feature, refactor, desempenho, troca de versão, migração ou card do Jira (ABC-123). Use também quando a pessoa disser continua, retoma ou onde parou. Não use para pergunta, pesquisa sem mudança, review de PR nem texto.
+argument-hint: "[pedido, ABC-123 ou link do card; vazio retoma]"
 ---
 
-# Guideline-Driven Development
+# Guidelines
 
-Workflow dialogico e iterativo. Voce NAO escreve uma spec formal antes. Voce traz o **problema + a direcao** (boa pratica, principio, restricao), discute com a IA, executa em blocos pequenos com checklist e journal.
+Do pedido à PR aberta. O pedido e uma prova que roda bastam para começar: vá direto ao código, sem spec, plano nem lista de tarefas. As decisões vão na PR, onde quem pediu lê junto com o resultado pronto.
 
-## Filosofia em uma frase
+## 1. Escolha o caminho pelo estrago
 
-> Problema + direcao → IA investiga e pergunta → discutem abordagem → executam em blocos → confirma → proximo bloco. Princípios sao o juiz, nao o teste sozinho.
+Pergunte: **se eu errar, reverter o commit conserta tudo?** Quem decide é o estrago, não o assunto. Nada chega em produção antes do merge. O merge, o deploy, a mensagem e o card ficam com quem pediu.
 
-## Quando usar esta skill
+| Caminho | Quando | Antes do código |
+|---|---|---|
+| **Direto** | reverter conserta. É o caso comum | as linhas da seção 2 |
+| **Em blocos** | reverter conserta, mas a tarefa passa desta conversa, de um repositório ou de uns cinco commits, ou parte do pedido ficou para depois | as linhas e o arquivo da seção 4 |
+| **Com ok** | o estrago continua depois de reverter | o desenho da seção 5, e espere a resposta |
 
-- Bug investigativo sem critérios prontos
-- Otimização (query lenta, bundle grande, latência alta)
-- Refactor exploratório
-- Implementação de feature sem card Jira (ex: pedido informal "preciso que cadastro aceite OAuth")
-- Decisões arquiteturais ainda em aberto
+O estrago continua quando o trabalho apaga ou reescreve a única cópia de um dado, cobra, paga ou avisa alguém, entrega acesso, ou troca um formato que outro sistema já lê.
 
-**Quando NAO usar:**
-- Tem card Jira com critérios prontos → use `guidelines-jira`
-- Bug trivial de 1 linha → responde direto, sem ceremony
-- Feature greenfield grande com requisitos ambiguos e stakeholders multiplos → considere SDD para o documento inicial
+- Direto: corrigir o arredondamento da parcela, criar cupom de desconto, mudar a tela de login, aumentar um limite.
+- Com ok: recalcular as parcelas já emitidas, juntar cadastros repetidos, limpar registro antigo, trocar o formato do webhook que o parceiro consome.
 
-## Input esperado
+Dinheiro, acesso e segurança pedem mais revisão no fim, na seção 6. Não pedem mais conversa no começo.
 
-O usuario fornece:
-1. **Problema** — o que esta acontecendo / o que precisa
-2. **Direção** — qual boa prática/princípio/abordagem aplicar (opcional, mas recomendado)
+## 2. Entenda
 
-Exemplo:
-```
-Problema: GET /orders/:userId/history demora 30s e trava a API.
-Direcao: aplicar CQRS — separar leitura pesada em read model otimizado.
-```
+1. Leia o que vai mudar, quem chama, quais testes cobrem e as convenções do repositório. Card: descrição, critérios, comentários e anexos; ele diz o quê, o código diz o como. Rode os testes antes de mexer e anote o que já falhava.
+2. Escreva e siga, sem esperar resposta:
 
-Se o usuario nao especificar direcao, **pergunte qual a abordagem preferida ANTES de propor solucao**. Nao chute.
+   > Entendi: <o que a pessoa vai ver de diferente>. Não mexo em <limite>.
+   > Provo com: `<comando>` e <o que vou ver funcionando>.
 
-## Workflow
+   Regra de dinheiro, prazo ou acesso ganha a terceira linha, com número: `Regra: R$ 100,00 em 3x dá 33,34 + 33,33 + 33,33.`
+3. Decida o que o pedido não diz, do jeito que o código vizinho já faz: vazio, limite, repetido, texto digitado com espaço ou em outra caixa, item que muda ou é cancelado depois, falha no meio, dado de outra conta. Cada escolha vira uma linha de Decisões.
+4. Parte do pedido fica para depois, mesmo que a pessoa diga que pede de novo? Grave agora o arquivo da seção 4, com o pedido inteiro e um `- [ ]` para cada parte que falta. Sem ele, o próximo "continua" não tem o que continuar.
 
-### Fase 1 — Investigacao e alinhamento (conversacional)
+Pergunte só quando duas leituras dão entregas diferentes e nem o código nem o dado decide: uma pergunta, com a sua recomendação, e adiante o que não depende dela.
 
-NAO escreva codigo ainda. Antes de propor solucao:
+## 3. Faça
 
-1. **Leia o codigo relevante** (Grep, Read, exploracao)
-2. **Mapeie o uso** — onde a coisa em questao e usada/chamada
-3. **Liste perguntas criticas** — o que falta saber pra decidir abordagem
-4. **Apresente diagnostico ao usuario** — o que voce achou + suas perguntas
+1. Abra a branch a partir da base: `fix/ABC-123-descricao`, ou `fix/descricao` sem card. O mesmo assunto já tem PR aberta: continue na branch dela. O que já estava alterado ou solto na pasta é da pessoa: deixe onde está e adicione ao commit só os seus arquivos, pelo nome. Outra conversa no mesmo clone: use worktree.
+2. Escreva a prova e veja falhar pelo sintoma do pedido. Depois faça o mínimo que a faz passar.
+3. Procure a mesma causa nos vizinhos com `git grep`. A mesma conta errada: corrija junto. Outro assunto: uma linha no fim.
+4. Guardou valor calculado (índice, cache, total)? Teste o que acontece quando a origem muda e quando é apagada.
+5. README, docs e ajuda do comando que descrevem o que mudou entram no mesmo commit.
+6. Commit e push a cada parte provada: `fix(ABC-123): soma das parcelas bate com o total`, até 72 caracteres, com a primeira letra minúscula (`feat: baixa os pedidos em CSV`, não `feat: GET /pedidos.csv`).
 
-Exemplo de output esperado nessa fase:
-```
-Olhei o codigo. A query GET /orders/:userId/history faz JOIN entre
-orders, order_items, products, shipments. Filtra por userId, ordena
-por created_at DESC, limita 50.
+A prova fica como nasceu. Teste antigo só muda quando o pedido mudou a regra dele, e a PR diz qual. Teste que contradiz o pedido, ou que só passa com valor fixo, skip ou variável inventada: deixe falhando e conte.
+Falhou duas vezes na mesma ideia: troque de ideia. Falharam três ideias: pare e conte o que descartou.
 
-E usada em:
-- handler GET /orders/:userId/history
-- job de email de "pedido entregue"
-- webhook de status pro app mobile
+| Tipo | O que muda |
+|---|---|
+| Refactor, biblioteca ou versão nova | guarde a saída da suíte antes, e cada parte termina com a mesma saída |
+| Meta de número | o mesmo comando antes e depois, sem mexer no medidor. Sem melhora, desfaça |
+| Reescrever o que já existe | rode o antigo, liste o que ele faz e compare a saída dos dois, numa amostra que rode em até um minuto |
+| Segurança | um achado por commit, provado por teste que falhava. A mensagem diz o que foi endurecido, não o ataque |
 
-Nao vi cache nem denormalizacao. Indice em (userId, created_at) ok,
-mas JOIN com shipments faz full scan (200M de linhas).
+## 4. Arquivo de estado, em blocos
 
-Antes de propor solucao, preciso saber:
-1. Historico precisa ser tempo-real ou tolera latencia (ex: 5min)?
-2. Os 3 consumidores precisam dos MESMOS campos?
-3. Tem appetite pra materialized view, ou prefere tabela denormalizada
-   mantida por trigger/CDC?
-```
+`~/.claude/guidelines/<ID>.md`, fora do repositório. `<ID>` é a chave do card ou um nome curto. Tarefa direta que cresceu, ou que vai parar no meio, ganha o arquivo na hora.
 
-**Espera o usuario responder.** Iterar quantas vezes for preciso ate a abordagem ficar clara.
-
-### Fase 2 — Proposta de abordagem
-
-Quando tiver respostas suficientes, propor abordagem **concreta** com trade-offs:
-
-```
-Proposta:
-- Tabela order_history_read denormalizada
-- Debezium escuta orders/order_items/products/shipments → atualiza read
-- Handler passa a ler de order_history_read direto (sem JOIN)
-- Job/webhook ficam como estao (consultam so 2 campos, ja sao rapidos)
-
-Trade-offs:
-- Eventual consistency (~30s a 5min) — ok pelo que voce disse
-- Custo extra: 1 tabela + 1 Debezium connector
-- Backfill de 50M registros precisa cuidado pra nao travar banco
-
-Concorda? Se sim, vou comecar pelo bloco 1 (migration + backfill batched).
-```
-
-**Espera confirmacao do usuario.** Aceita push-back e refina ("nao pode travar banco" → ajusta backfill pra lotes de 10k com pausa).
-
-### Fase 3 — Criar checklist em blocos
-
-Quando abordagem aprovada, cria diretorio de estado e checklist:
-
-```
-.claude/guideline-state/<slug>/
-├── progress.md    # TODO list em blocos com [ ]
-├── journal.md     # Historico narrativo (decisoes, falhas, licoes)
-└── context.md     # Resumo do problema + direcao + abordagem decidida
-```
-
-**progress.md** exemplo:
 ```markdown
-# Progress — otimizacao query order history
-
-## Contexto
-GET /orders/:userId/history demora 30s. Aplicando CQRS com read model
-denormalizado via Debezium.
+# ABC-123 Export falha com muitos protocolos
+Pedido: <texto inteiro, ou link do card>
+Entendi: ... Não mexo em ...
+Provo com: `<comando>` e <comportamento>
+Onde: C:/repos/api em fix/ABC-123-export, base origin/master
 
 ## Blocos
-- [ ] Migration: criar tabela order_history_read
-- [ ] Backfill batched (lotes de 10k, pausa entre lotes)
-- [ ] Debezium connector: orders + order_items + products + shipments
-- [ ] Adaptar handler GET /orders/:userId/history pra ler do read model
-- [ ] Teste eventual consistency (gravar order, esperar < 5min, ler)
-- [ ] Monitoring: lag do Debezium connector
+- [x] 1. Teste que reproduz o corte em 30 s | prova: `npx vitest run export`, 3 de 3
+- [ ] 2. Limite próprio para o export | prova: `npx vitest run export`
 
-## Restricoes (guardrails)
-- Backfill NAO pode travar o banco
-- Handler atual continua funcionando ate backfill terminar
-- Codigo do job de email e webhook fica intocado nessa task
+## Decisões
+- limite de 10 min só nesta rota, porque o padrão protege as outras
 
-## Status
-- Total: 6
-- Feitos: 0
-- Pendentes: 6
+## Falhou
+- achei que era o banco: o log mostra 27 de 27 concluídos
+
+## Próximo passo
+Bloco 2, em src/export/client.ts
 ```
 
-### Fase 4 — Executar em blocos (loop)
+Um bloco se prova e se desfaz sozinho. Marque no mesmo comando do commit. O git guarda o que foi feito, e o arquivo guarda o que o git não sabe: decisão, tentativa que falhou e próximo passo. O que só passou com contorno entra como `NÃO PROVADO: <motivo>`. Nada de senha, token ou dado de cliente.
+Delegou um bloco: mande o contrato em código (assinaturas, tipos, invariantes) e a prova que tem que passar.
 
-Para cada bloco:
+**Retomar** (pediram para continuar, o ID já tem arquivo, ou a conversa foi compactada): `grep -lF -- '- [ ] ' ~/.claude/guidelines/*.md` mostra as abertas. Leia o arquivo, rode `git status`, `git log` e a prova do último bloco marcado. Onde discordam, vale o git. Siga do primeiro bloco aberto. Mais de uma aberta e nenhum nome no pedido: mostre a lista e pergunte qual. Nenhuma aberta: diga em que pé ficou a última branch e a PR dela, e pergunte qual é a próxima parte.
 
-1. **Pega 1 bloco** do progress.md (sempre o primeiro `[ ]`)
-2. **Implementa** seguindo as restricoes e princípios do projeto (CLAUDE.md)
-3. **Mostra diff** ao usuario antes de commitar
-4. **Aguarda confirmacao** ("ok manda", "ajusta X", "reverte")
-5. **Quando aprovado:** commita, marca `[x]` no progress.md, atualiza journal.md
-6. **Proximo bloco**
+Mais de cinco blocos, ou a pessoa vai sair? Entregue esta linha preenchida, que só ela pode digitar:
+`/goal Fechar os blocos de ~/.claude/guidelines/<ID>.md. Pronto quando nenhum "- [ ]" sobrar e <comando> passar, com as saídas nesta conversa. Não mexer em <limite>. Parar em 20 turnos.`
 
-Padrao de commit:
-```
-type(scope): descricao curta em minuscula
-```
-Sem ticket, scope opcional. Ex: `perf: add order_history_read denormalized table`.
+## 5. Desenho, só com ok
 
-### Fase 5 — Journal vivo
+Uma mensagem: o que muda, em exemplo real tirado do dado; o que se perde e o que fica de fora; quem mais lê o que vai mudar, achado com `git grep`; as decisões, cada uma com a sua recomendação; o que pode dar errado; como desfazer. Até o ok, só leitura e o arquivo de estado.
 
-Apos CADA bloco, atualiza `journal.md`:
+Depois do ok, siga até a PR: blocos no arquivo, a skill `pre-implementation-audit` confere o arquivo contra o código, corrija o que ela achar e execute. Dado que será apagado ou reescrito tem antes uma cópia guardada e um ensaio que só conta o que mudaria.
 
-```markdown
-# Journal — otimizacao query order history
+## 6. Feche
 
-## Bloco 1 ✅ — migration order_history_read
-- Resultado: sucesso na primeira tentativa
-- Commit: perf: add order_history_read denormalized table
-- Decisao: incluir order_id, user_id, status, created_at, total, items_summary (jsonb)
-- items_summary como jsonb pra evitar 1 join na leitura
+1. No commit final, rode a suíte inteira e a prova de cada parte de novo.
+2. Use a mudança como a pessoa usaria: o caminho principal, o vazio e o erro. Para subir o app, use uma porta livre em `127.0.0.1`, guarde o PID e no fim encerre esse PID. Quem já estava na porta não é seu.
+3. Releia o pedido item por item contra o diff. Item sem prova não está pronto, e decisão sua que afrouxa o pedido volta ao que foi pedido.
+4. Direto: rode `bash ~/.claude/skills/verificar-entrega/scripts/check.sh <base>` e corrija o que ele acusar no seu diff. A linha `risco:` diz a revisão: `pequena`, nenhuma; `normal`, a skill `code-review` com `medium <base>...HEAD`; `arriscada`, com `high`. Em blocos e com ok: chame a skill `verificar-entrega`.
+5. Abra a PR com título no padrão do commit e este corpo:
 
-## Bloco 2 ⚠️ — backfill batched
-- Tentativa 1: UPDATE em lote de 100k → lock excessivo, abortado
-- Tentativa 2: lotes de 10k com pg_sleep(0.1) entre lotes → ok
-- Tentativa 3: monitorar pg_stat_activity pra pausar se long-running query aparecer
-- Licao: backfill sempre verificar locks antes do proximo lote
-- Commit: perf: add batched backfill script for order_history_read
-```
+   ```markdown
+   <o que muda para quem usa, em uma ou duas frases>
 
-**Quando falhar 2x na mesma abordagem:** leia journal, mude estrategia, registre por que mudou.
+   Card: <link, ou N/A (chore/infra)>
+   Rodei: `<comando>`, passou neste commit. <o que vi funcionando>
+   Decisões: <o que escolhi sem o pedido dizer, uma por linha>
+   Desfazer: <só no caminho com ok: como voltar e onde está a cópia>
+   ```
 
-### Fase 6 — Fechamento
+6. Acompanhe o CI e corrija até três vezes. Comentário de review vira parte nova na mesma branch.
+7. Responda nesta ordem, em uma linha por item: o que mudou; Decisões; `Prova:`; `Atalhos:` (pulado, simulado ou assumido; ou nenhum); `Falta de mim:`; `Falta de você:`; até três problemas que já existiam e você não mexeu; e, na última linha, o link da PR com o que ela faz.
 
-Quando todos `[x]`:
-
-1. Confirma com usuario: "todos os blocos feitos, pronto pra abrir PR?"
-2. Se sim, gera resumo do journal e abre PR (ou commita final)
-3. Title segue conventional commit: `perf: optimize order history query with CQRS read model`
-4. Body inclui:
-   - Contexto (de context.md)
-   - O que foi feito (de progress.md)
-   - Decisoes importantes (do journal.md)
-   - Como testar
-
-## Modo autonomo (opcional)
-
-Se a checklist ja esta clara e o usuario quer rodar em background:
-
-```
-"manda o ralph implementar o resto"
-```
-
-Voce pode lancar o runner Node em background pra executar o resto sem voce:
-```bash
-node ~/.claude/scripts/ralph-runner.js \
-  --task-type guideline \
-  --task-id <slug> \
-  --max-iterations 20 \
-  --cwd "$(pwd)" &
-```
-
-Cada iteracao do runner: contexto limpo, le `progress.md` + `journal.md` + `context.md`, pega proximo bloco, executa, commita, marca [x], atualiza journal, sai. Loop ate progress acabar.
-
-## Principios obrigatorios
-
-1. **NUNCA escreva codigo antes de alinhar abordagem.** Investigacao + perguntas primeiro.
-2. **Sempre pergunte se faltar contexto.** Nao chute.
-3. **Blocos pequenos.** 1 bloco = 1 commit = 1 mudanca focada. Se um bloco virar 500 linhas, quebra em 2.
-4. **Diff antes de commit.** Mostra o que vai mudar, espera ok do usuario, ai commita.
-5. **Journal honesto.** Registra falhas e licoes, nao so sucessos.
-6. **Respeita CLAUDE.md do projeto.** Convencoes de codigo, naming, estilo — segue o que o projeto ja faz.
-7. **Push-back e bem-vindo.** Se o usuario disser "nao gostei", refina e propoe alternativa. Nao insiste.
-
-## Anti-padroes (NAO fazer)
-
-- Escrever spec.md/plan.md/tasks.md formais antes de qualquer linha (isso e SDD, nao guideline)
-- Pular fase de investigacao e ja propor solucao
-- Implementar varios blocos numa tacada sem mostrar diff
-- Engolir falhas no journal ("tudo certo!" quando teve 3 tentativas)
-- Fugir do CLAUDE.md do projeto pra "fazer do seu jeito"
-- Tratar progress.md como spec congelada — ele e vivo, adiciona/remove blocos conforme aprende
-
-## Output esperado ao iniciar
-
-Quando esta skill e invocada, sua primeira mensagem deve ser:
-
-```
-Vou aplicar o fluxo guideline-driven nessa task.
-
-Antes de propor solucao, vou:
-1. Ler o codigo relevante
-2. Mapear o uso
-3. Listar perguntas pra alinhar abordagem com voce
-
-Comecando agora...
-```
-
-E entao executa Fase 1.
+Repositório fora de `~/.claude/checks.json`: acrescente o caminho inteiro do clone e os comandos que o CI roda, `"C:/repos/api": { "rapido": "npm test", "completo": "npm test && npm run build" }`.

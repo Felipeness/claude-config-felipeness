@@ -1,12 +1,58 @@
 ---
 name: react
-description: React/Next.js best practices for modern, performant applications. Use when writing React components, hooks, Next.js pages, Server Components, or frontend architecture.
+description: React standards for modern, performant applications, covering both shells, Next.js (App Router) and SPA (Vite + TanStack Router + TanStack Query). Use when writing React components, hooks, Next.js pages, Server Components, SPA routes, data fetching, forms, or frontend architecture.
 user_invocable: true
 ---
 
 # React / Next.js Standards
 
-## Architecture: Server-First
+## Which Shell: Next.js or SPA
+
+New frontend is always React. The only decision is how it runs. Both shells coexist.
+
+- Public page, SEO, SSR, Server Components or a thin embedded BFF -> Next.js (App Router)
+- Internal app behind login, no SEO, API in a separate service -> SPA: Vite + TanStack Router + TanStack Query
+- Vite without a router and without a data layer -> never
+- The house already runs Next and the case is an SPA -> Next with static export is acceptable
+
+## SPA Branch (Vite + TanStack Router + TanStack Query)
+
+- File-based routes with `createFileRoute`. The route only composes features, it holds no rules
+- Search params are typed state: `validateSearch` with a Zod schema (Zod 4: pass the schema directly, use `.catch()` for defaults)
+- Loader warms the Query cache: `loader: ({ context, deps }) => context.queryClient.ensureQueryData(options)`, with `queryClient` passed in the router context
+- `defaultPreloadStaleTime: 0` on the router: TanStack Query decides staleness, not the router
+- Export `queryOptions` from the feature so the loader and the hook share them. Components read with `useSuspenseQuery`
+- Mutations are `useMutation` + `invalidateQueries`
+- No Server Components, no `'use client'`, no Server Actions in this branch
+- No React Router in new SPAs
+
+## TanStack Family
+
+- Query: server state. Default in the SPA and in Next client islands
+- Router: routes and typed search params. Default in the SPA. Never in Next (Next has its own router)
+- Table: data tables (headless). Default
+- Virtual: long lists and tables. Default
+- Form: alternative to React Hook Form for large, dynamic forms. One form library per project
+- Start: no. SSR is Next.js
+- In Next: Query, Table and Virtual work in Client Components. Prefetch on the server with `prefetchQuery` + `dehydrate` + `HydrationBoundary`. Never use a Server Action as `queryFn`
+- In Next, data read once at page load belongs to the Server Component. Query is for data that lives in the browser (infinite scroll, polling, optimistic lists)
+
+## HTTP Client: ky
+
+- `ky` is the HTTP client. One configured instance in `shared/lib/http.ts` (`ky.create({ baseUrl, timeout, retry })`)
+- TanStack Query does not make the request, it calls the `ky` instance: `http.get('orders', { searchParams, signal }).json(schema)`
+- `.json(schema)` validates the response with Zod
+- No Axios (also a supply-chain decision: its npm maintainer account was compromised in March 2026), no raw `fetch` scattered around
+- ky v2: `prefixUrl` no longer exists, use `baseUrl`
+
+## Feature-Based Organization
+
+- `src/features/<feature>`, `src/shared`, and the composition layer (`src/app` in Next, `src/routes` in the SPA)
+- A feature never imports another feature. Composition happens in the route. Flow is one-way: shared -> features -> app
+- Relative imports inside a feature, `@/` alias to leave it
+- Boundary enforced by Biome `noRestrictedImports` in `overrides` per folder (forbid `@/features/**`, `@/app/**`, `@/routes/**` inside `src/features` and `src/shared`). It matches the import text, so a relative import escaping the feature is caught in review
+
+## Architecture: Server-First (Next.js branch)
 
 - Components are Server Components by default -- only add "use client" for interactivity
 - Push "use client" to leaf components -- never mark entire feature directories
@@ -56,8 +102,8 @@ type ButtonProps =
 
 - Server state: TanStack Query (cache, refetch, optimistic, prefetch in Server Components)
 - Client state: Zustand (global UI, ~3KB) or Jotai (atomic/derived for fine-grained reactivity)
-- Form state: React Hook Form + Zod resolver (parse don't validate at the boundary)
-- URL state: search params (`nuqs` or `useSearchParams`) for anything shareable/bookmarkable
+- Form state: React Hook Form + Zod resolver is the default (parse don't validate at the boundary). TanStack Form only for large, dynamic forms
+- URL state: TanStack Router search params in the SPA, `nuqs` or `useSearchParams` in Next, for anything shareable/bookmarkable
 - Derived state > synchronized state -- compute inline, do not duplicate with useState + useEffect sync
 - Zustand slices pattern for modular stores -- one slice per feature, composed into root store
 - Never store server data in client state -- TanStack Query is the cache, not Zustand
@@ -79,7 +125,7 @@ type ButtonProps =
 - Explicit parallel fetching with `Promise.all` when a single component needs multiple resources
 - Streaming: wrap slow fetches in `<Suspense>` with skeleton loaders -- fast content renders immediately
 - Revalidation strategies:
-  - On-demand: `revalidatePath()` / `revalidateTag()` after mutations
+  - On-demand: `updateTag(tag)` in Server Actions (read-your-writes), `revalidateTag(tag, 'max')` elsewhere (the one-argument form is deprecated), `revalidatePath()` for a route
   - Time-based: `next.revalidate` option on fetch for stale-while-revalidate
   - Tag-based: `fetch(url, { next: { tags: ['user-123'] } })` for granular invalidation
 - Server Actions for mutations: type-safe, progressive enhancement, works without JS
@@ -112,7 +158,7 @@ type ButtonProps =
 - Semantic HTML first: `<button>`, `<nav>`, `<main>`, `<article>`, `<aside>`, `<dialog>`
 - ARIA only when semantic HTML is insufficient -- `aria-live` for dynamic content, `aria-expanded` for disclosure
 - Keyboard navigation for all interactive elements (focus management, focus trapping in modals)
-- `eslint-plugin-jsx-a11y` in CI -- zero tolerance for violations
+- Biome accessibility rules in CI (`biome ci`) -- zero tolerance for violations
 - `axe-core` in Playwright E2E tests for automated accessibility checks
 - Color contrast: WCAG AA minimum (4.5:1 text, 3:1 large text/UI)
 - Reduced motion: `prefers-reduced-motion` media query for animations
@@ -168,9 +214,18 @@ it.each([
 - Generic components with proper constraints for reusable typed components
 - Server Action return types: explicit `Promise<ActionResult<T>>` with discriminated union
 
+## Tooling
+
+- Biome for lint and format (replaces ESLint + Prettier): one tool, one config, `biome ci` in the pipeline
+- Known gap: no Biome equivalent for the TanStack ESLint plugins or the React Compiler lint rules
+
 ## Anti-patterns
 
 - No `useEffect` for data fetching -- use Server Components or TanStack Query
+- No Axios and no raw `fetch` scattered around -- use the shared `ky` instance
+- No React Router in a new SPA -- use TanStack Router
+- No ESLint + Prettier in a new project -- use Biome
+- No two form libraries in the same project
 - No `useState` + `useEffect` for derived state -- compute inline or useMemo only if profiler confirms slowness
 - No manual memoization (useMemo, useCallback, React.memo) -- React Compiler handles this
 - No prop drilling beyond 2 levels -- use composition (children), Context, or Zustand

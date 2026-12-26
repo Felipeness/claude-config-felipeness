@@ -1,0 +1,34 @@
+
+[*.cs]
+# var only where the type is visible on the right side; built-in types stay explicit.
+csharp_style_var_when_type_is_apparent = true:warning
+csharp_style_var_for_built_in_types = false:warning
+csharp_style_var_elsewhere = false:suggestion
+# No dotnet_diagnostic line for IDE0007/IDE0008: dotnet format would also rewrite the "elsewhere" cases.
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_diagnostic.IDE0161.severity = warning
+
+# Rules that used to live in prose and now fail the build.
+# Catch-all without a filter; `catch (Exception e) when (...)` passes.
+dotnet_diagnostic.CA1031.severity = warning
+# Task started and never observed, also outside async methods.
+dotnet_diagnostic.MA0134.severity = warning
+# async void
+dotnet_diagnostic.MA0155.severity = warning
+# null! and default!
+dotnet_diagnostic.MA0191.severity = warning
+
+# Off on purpose.
+# An enum switch lists every name without a discard arm: a new member breaks the build (CS8509).
+dotnet_diagnostic.CS8524.severity = none
+# Asks for the concrete type where the code returns the port.
+dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA1716.severity = none
+# Fires on string.Compare inside an EF Core query, where StringComparison has no translation.
+dotnet_diagnostic.CA1309.severity = none
+
+[**/tests/**.cs]
+dotnet_diagnostic.CA1305.severity = none
+# DispatchProxy needs an unsealed class, and sealing it only fails at run time.
+dotnet_diagnostic.CA1852.severity = none

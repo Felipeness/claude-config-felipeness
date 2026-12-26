@@ -109,7 +109,7 @@ def lista_por_cadeia_de_if(arq, a):
 
 
 def io_em_laco(arq, a):
-    a.io_em_laco(arq, r"\b(foreach|for|while)\s*\(", r"\bawait\s|\.Execute\w*\(|\.Query\w*\(",
+    a.io_em_laco(arq, r"\b(?:foreach|for|while)\s*\(", r"\bawait\s|\.Execute\w*\(|\.Query\w*\(",
                  "I/O dentro de laço (N+1): busque em lote ou use Task.WhenAll com limite")
 
 
@@ -122,6 +122,8 @@ def cqs(arq, a):
                          f"{arq.path}:{f['ini'] + 1} {f['nome']}")
 
 
+REGRAS = [linhas, catch_vazio, jwt_sem_validar, io_em_laco, cqs,
+          excecao_de_negocio, guarda_repetida, lista_por_cadeia_de_if]
+
 if __name__ == "__main__":
-    sys.exit(rodar([linhas, catch_vazio, jwt_sem_validar, io_em_laco, cqs,
-                    excecao_de_negocio, guarda_repetida, lista_por_cadeia_de_if], "C#"))
+    sys.exit(rodar(REGRAS, "C#"))

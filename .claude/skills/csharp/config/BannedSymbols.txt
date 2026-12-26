@@ -1,0 +1,10 @@
+P:System.DateTime.Now;Use TimeProvider.GetUtcNow
+P:System.DateTime.UtcNow;Use TimeProvider.GetUtcNow
+P:System.DateTime.Today;Use TimeProvider.GetUtcNow
+P:System.DateTimeOffset.Now;Use TimeProvider.GetUtcNow
+P:System.DateTimeOffset.UtcNow;Use TimeProvider.GetUtcNow
+P:System.Threading.Tasks.Task`1.Result;Use await
+M:System.Threading.Tasks.Task.Wait;Use await
+M:System.Runtime.CompilerServices.TaskAwaiter.GetResult;Use await
+M:System.Runtime.CompilerServices.TaskAwaiter`1.GetResult;Use await
+M:System.Threading.Thread.Sleep(System.Int32);Use Task.Delay with a TimeProvider

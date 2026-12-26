@@ -1,653 +1,548 @@
 #!/usr/bin/env node
 
-// Ralph Runner v2 — External Loop Engine with Phase Orchestration
-// Runs `claude -p` in a loop with clean context per iteration.
-// Supports multi-phase execution (implement → test → perf → docs → PR).
-// State persists via files in .claude/ralph-state/<task-id>/
+// Ralph Runner v3: roda `claude -p` em loop, com contexto limpo a cada iteracao.
+// Estado em arquivos: .claude/ralph-state/<task-id>/ (progress.md, journal.md, prompt.md).
+// Com phases.json na pasta, executa as fases em sequencia, cada uma com seu prompt-<fase>.md.
 
-const { execSync, execFileSync } = require('child_process')
+const { spawn, execFileSync, execSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
+const readline = require('readline')
 
-// Destrutivos negados em qualquer modo: deny vale mesmo em bypassPermissions
+const IS_WINDOWS = process.platform === 'win32'
+
+// Segunda camada. A primeira sao os hooks de Bash, que entendem encadeamento e git -C.
+// O deny casa com o texto DEPOIS da reescrita de hook, por isso cada regra tem a versao com rtk.
 const ALWAYS_DENIED = [
-  'Bash(git push --force*)',
-  'Bash(git push -f*)',
-  'Bash(git reset --hard*)',
-  'Bash(rm -rf /*)',
-  'Bash(rm -rf ~*)'
-]
+  'git push *--force*', 'git push -f*', 'git push * -f', 'git push * -f *',
+  'git reset --hard*', 'rm -rf /*', 'rm -rf ~*'
+].flatMap(rule => [`Bash(${rule})`, `Bash(rtk ${rule})`])
 
-const PERMISSION_MODES = ['auto', 'acceptEdits', 'dontAsk', 'bypassPermissions']
+const TASK_TYPES = ['implement', 'review', 'refactor', 'test', 'debug', 'migrate', 'docs', 'perf', 'security']
+const PERMISSION_MODES = ['bypassPermissions', 'acceptEdits', 'dontAsk', 'auto']
+const MAX_CONSECUTIVE_FAILURES = 2
+const JOURNAL_KEEP = 5
+const CHECK_FAILURE_FILE = 'check-failure.txt'
+const CHECK_TAIL_CHARS = 4000
+const EXIT_CODE = { done: 0, incomplete: 1, stopped: 2 }
 
-// --- CLI Argument Parsing ---
-
-const args = process.argv.slice(2)
-const config = parseArgs(args)
-
-if (config.help) {
-  printHelp()
-  process.exit(0)
+const DEFAULTS = {
+  taskType: null,
+  taskId: null,
+  maxIterations: 10,
+  completionPromise: 'DONE',
+  check: null,
+  cwd: process.cwd(),
+  maxTurns: 50,
+  timeoutMinutes: 30,
+  model: null,
+  permissionMode: 'bypassPermissions',
+  mcp: false,
+  stop: false,
+  help: false
 }
 
-validateConfig(config)
+const OPTIONS = {
+  '--task-type': (c, v) => ({ ...c, taskType: v }),
+  '--task-id': (c, v) => ({ ...c, taskId: v }),
+  '--max-iterations': (c, v) => ({ ...c, maxIterations: wholeNumber('--max-iterations', v, 0) }),
+  '--completion-promise': (c, v) => ({ ...c, completionPromise: v }),
+  '--check': (c, v) => ({ ...c, check: v }),
+  '--cwd': (c, v) => ({ ...c, cwd: path.resolve(v) }),
+  '--max-turns': (c, v) => ({ ...c, maxTurns: wholeNumber('--max-turns', v, 1) }),
+  '--timeout': (c, v) => ({ ...c, timeoutMinutes: wholeNumber('--timeout', v, 1) }),
+  '--model': (c, v) => ({ ...c, model: v }),
+  '--permission-mode': (c, v) => ({ ...c, permissionMode: v })
+}
+const FLAGS = { '--mcp': 'mcp', '--stop': 'stop', '--help': 'help', '-h': 'help' }
 
-// --- Main ---
+const HELP = `
+Ralph Runner v3
+
+  node ralph-runner.js --task-type <tipo> --task-id <id> [opcoes]
+  node ralph-runner.js --task-id <id> --stop        encerra o loop e tudo o que ele abriu
+
+  --task-type <tipo>          ${TASK_TYPES.join('|')}
+  --task-id <id>              pasta do estado em .claude/ralph-state/
+  --max-iterations <n>        iteracoes nesta execucao (padrao 10, 0 = sem limite)
+  --completion-promise <txt>  padrao DONE
+  --check "<comando>"         so aceita a promise se este comando sair com 0 (ex: "npm test")
+  --cwd <pasta>               padrao: pasta atual
+  --max-turns <n>             turnos por iteracao (padrao 50)
+  --timeout <min>             tempo por iteracao (padrao 30)
+  --model <modelo>            haiku, sonnet, opus...
+  --permission-mode <modo>    ${PERMISSION_MODES.join('|')}
+  --mcp                       carrega os servidores MCP (padrao: nenhum)
+
+Saida: 0 concluido, 1 acabaram as iteracoes, 2 parou por erro (login, cota, falha repetida) ou cancelamento.
+Acompanhar: tail -f .claude/ralph-state/<task-id>/output.log
+Retomar: rode o mesmo comando de novo.
+`
+
+if (require.main === module) {
+  main().then(
+    code => process.exit(code),
+    err => {
+      console.error(`Ralph Runner: ${err.message}`)
+      process.exit(EXIT_CODE.stopped)
+    }
+  )
+}
 
 async function main() {
-  const stateDir = ensureStateDir(config.cwd, config.taskId)
-
-  writeConfig(stateDir, config)
-  writePid(stateDir)
-
-  log(stateDir, `Ralph Runner started: ${config.taskType} ${config.taskId}`)
-  log(stateDir, `CWD: ${config.cwd}`)
-
-  // Check if this task type uses phases
-  const phases = readPhases(stateDir)
-
-  if (phases.length > 0) {
-    await runWithPhases(stateDir, phases)
-  } else {
-    await runSimpleLoop(stateDir)
+  const config = parseArgs(process.argv.slice(2))
+  if (config.help) {
+    console.log(HELP)
+    return EXIT_CODE.done
   }
 
-  cleanupPid(stateDir)
-  log(stateDir, `\nRalph Runner finished.`)
+  const stateDir = stateDirFor(config)
+  if (config.stop) return stopRunner(stateDir)
+
+  validateConfig(config, stateDir)
+  fs.writeFileSync(path.join(stateDir, 'config.json'), JSON.stringify({ ...config, startedAt: new Date().toISOString() }, null, 2))
+
+  const cancel = new AbortController()
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => cancel.abort())
+
+  const pidFile = path.join(stateDir, 'runner.pid')
+  fs.writeFileSync(pidFile, String(process.pid))
+  const run = { config, stateDir, signal: cancel.signal, log: createLogger(stateDir) }
+  try {
+    run.log(`Inicio: ${config.taskType} ${config.taskId} em ${config.cwd}`)
+    const outcome = await runTask(run)
+    run.log(`Fim: ${outcome.message}`)
+    notify(run, `${config.taskId}: ${outcome.message}`)
+    return EXIT_CODE[outcome.status]
+  } finally {
+    fs.rmSync(pidFile, { force: true })
+  }
 }
 
-main().catch(err => {
-  console.error('Ralph Runner fatal error:', err.message)
-  process.exit(1)
-})
+// --- Loop ---
 
-// --- Phase Orchestration ---
-
-async function runWithPhases(stateDir, phases) {
-  let totalIterations = 0
+async function runTask(run) {
+  const phases = readPhases(run.stateDir)
+  if (phases.length === 0) return runLoop(run, simpleStep(run.config))
 
   for (const phase of phases) {
-    if (phase.status === 'completed') {
-      log(stateDir, `Phase "${phase.name}" already completed. Skipping.`)
+    if (phase.status === 'completed' || phase.status === 'skipped') continue
+    if (isSkippable(phase.skipIf, run.stateDir)) {
+      run.log(`Fase ${phase.name}: pulada (${phase.skipIf})`)
+      updatePhaseStatus(run.stateDir, phase.name, 'skipped')
       continue
     }
-    if (phase.status === 'skipped') {
-      log(stateDir, `Phase "${phase.name}" skipped (condition not met).`)
-      continue
-    }
-
-    // Check skip condition
-    if (phase.skipIf) {
-      const shouldSkip = evaluateSkipCondition(phase.skipIf, stateDir)
-      if (shouldSkip) {
-        log(stateDir, `Phase "${phase.name}" skipped: ${phase.skipIf}`)
-        updatePhaseStatus(stateDir, phase.name, 'skipped')
-        continue
-      }
-    }
-
-    log(stateDir, `\n${'#'.repeat(60)}`)
-    log(stateDir, `PHASE: ${phase.name} (max ${phase.maxIterations} iterations)`)
-    log(stateDir, `${'#'.repeat(60)}\n`)
-
-    updatePhaseStatus(stateDir, phase.name, 'in_progress')
-
-    // Write phase-specific prompt
-    const phasePromptPath = path.join(stateDir, `prompt-${phase.name}.md`)
-    if (!fs.existsSync(phasePromptPath)) {
-      log(stateDir, `Warning: no prompt file for phase "${phase.name}" at ${phasePromptPath}`)
-      updatePhaseStatus(stateDir, phase.name, 'skipped')
-      continue
-    }
-
-    let iteration = 1
-    let phaseDone = false
-
-    while (!phaseDone) {
-      if (phase.maxIterations > 0 && iteration > phase.maxIterations) {
-        log(stateDir, `Phase "${phase.name}" max iterations reached (${phase.maxIterations}).`)
-        break
-      }
-
-      totalIterations++
-      compactJournalIfNeeded(stateDir, 5)
-      writeIteration(stateDir, totalIterations)
-
-      log(stateDir, `\n${'='.repeat(60)}`)
-      log(stateDir, `PHASE: ${phase.name} | Iteration ${iteration}/${phase.maxIterations} (global: ${totalIterations})`)
-      log(stateDir, `${'='.repeat(60)}\n`)
-
-      const prompt = buildPhasePrompt(stateDir, config, phase, iteration, totalIterations)
-      const output = runClaude(prompt, config.cwd, stateDir, totalIterations)
-
-      const promiseRegex = new RegExp(`<promise>\\s*${escapeRegex(phase.completionPromise || 'PHASE_DONE')}\\s*</promise>`, 's')
-      if (promiseRegex.test(output)) {
-        phaseDone = true
-        log(stateDir, `Phase "${phase.name}" completed in ${iteration} iterations!`)
-        updatePhaseStatus(stateDir, phase.name, 'completed')
-        notify(`Ralph Phase "${phase.name}" DONE (${config.taskId})`)
-      } else {
-        log(stateDir, `Phase "${phase.name}" iteration ${iteration} complete. Continuing...`)
-      }
-
-      iteration++
-    }
-
-    if (!phaseDone) {
-      log(stateDir, `Phase "${phase.name}" did not complete within max iterations. Stopping pipeline.`)
-      notify(`Ralph Loop ${config.taskId}: phase "${phase.name}" max iterations reached. Pipeline paused.`)
-      break
-    }
+    updatePhaseStatus(run.stateDir, phase.name, 'in_progress')
+    const outcome = await runLoop(run, phaseStep(phase))
+    if (outcome.status !== 'done') return outcome
+    updatePhaseStatus(run.stateDir, phase.name, 'completed')
   }
+  return { status: 'done', message: 'todas as fases concluidas' }
+}
 
-  // Check if all phases completed
-  const finalPhases = readPhases(stateDir)
-  const allDone = finalPhases.every(p => p.status === 'completed' || p.status === 'skipped')
-  if (allDone) {
-    log(stateDir, `\nAll phases completed! Total iterations: ${totalIterations}`)
-    notify(`Ralph Loop DONE: ${config.taskType}:${config.taskId} — all phases completed (${totalIterations} iterations)`)
+function simpleStep(config) {
+  return {
+    label: config.taskType,
+    maxIterations: config.maxIterations,
+    promise: config.completionPromise,
+    promptFile: 'prompt.md',
+    checksProgress: true
   }
 }
 
-// --- Simple Loop (non-phased tasks) ---
-
-async function runSimpleLoop(stateDir) {
-  log(stateDir, `Max iterations: ${config.maxIterations || 'unlimited'}`)
-
-  let iteration = readIteration(stateDir)
-  let done = false
-
-  while (!done) {
-    if (config.maxIterations > 0 && iteration > config.maxIterations) {
-      log(stateDir, `Max iterations reached (${config.maxIterations}). Stopping.`)
-      notify(`Ralph Loop ${config.taskType}:${config.taskId} — max iterations reached (${config.maxIterations})`)
-      break
-    }
-
-    compactJournalIfNeeded(stateDir, 5)
-    writeIteration(stateDir, iteration)
-
-    log(stateDir, `\n${'='.repeat(60)}`)
-    log(stateDir, `ITERATION ${iteration}${config.maxIterations ? '/' + config.maxIterations : ''}`)
-    log(stateDir, `${'='.repeat(60)}\n`)
-
-    const prompt = buildPrompt(stateDir, config, iteration)
-    const output = runClaude(prompt, config.cwd, stateDir, iteration)
-
-    const promiseRegex = new RegExp(`<promise>\\s*${escapeRegex(config.completionPromise)}\\s*</promise>`, 's')
-    if (promiseRegex.test(output)) {
-      done = true
-      log(stateDir, `\nCompletion promise detected! Task done in ${iteration} iterations.`)
-      notify(`Ralph Loop DONE: ${config.taskType}:${config.taskId} completed in ${iteration} iterations`)
-    } else {
-      log(stateDir, `Iteration ${iteration} complete. Promise not found. Continuing...`)
-    }
-
-    iteration++
+function phaseStep(phase) {
+  return {
+    label: `fase ${phase.name}`,
+    phaseName: phase.name,
+    maxIterations: phase.maxIterations,
+    promise: phase.completionPromise || 'PHASE_DONE',
+    promptFile: `prompt-${phase.name}.md`,
+    // progress.md junta os itens de todas as fases: item aberto aqui pode ser da proxima
+    checksProgress: false
   }
-
-  log(stateDir, `\nSimple loop finished. Total iterations: ${iteration - 1}`)
 }
 
-// --- Phase State Management ---
+async function runLoop(run, step) {
+  const { stateDir, log } = run
+  let failures = 0
+
+  for (let turn = 1; step.maxIterations === 0 || turn <= step.maxIterations; turn++) {
+    compactJournalIfNeeded(run)
+    const number = readIteration(stateDir)
+    log(`=== ${step.label}, iteracao ${turn}/${step.maxIterations || 'sem limite'} (log: iteration-${number}.log) ===`)
+
+    const result = await runClaude(run, buildPrompt(run, step, turn))
+    fs.writeFileSync(path.join(stateDir, `iteration-${number}.log`), `${result.text}\n`)
+    log(`--- ${result.kind}: ${result.detail}`)
+
+    if (result.kind === 'blocked' || result.kind === 'cancelled') {
+      return { status: 'stopped', message: `${result.kind === 'blocked' ? 'parou por erro' : 'cancelado'}: ${result.detail}. Para retomar, rode o mesmo comando` }
+    }
+    writeIteration(stateDir, number + 1)
+
+    failures = result.kind === 'failed' ? failures + 1 : 0
+    if (failures >= MAX_CONSECUTIVE_FAILURES) {
+      return { status: 'stopped', message: `${failures} falhas seguidas, a ultima: ${result.detail}` }
+    }
+    if (result.kind === 'finished' && isComplete(run, step, result.text)) {
+      return { status: 'done', message: `${step.label} concluida em ${turn} iteracao(oes)` }
+    }
+  }
+  return { status: 'incomplete', message: `${step.label} nao fechou em ${step.maxIterations} iteracoes` }
+}
+
+function isComplete(run, step, text) {
+  const { stateDir, log } = run
+  if (!endsWithPromise(text, step.promise)) return false
+  const open = step.checksProgress ? openItems(stateDir) : 0
+  if (open > 0) {
+    log(`Promise recusada: progress.md ainda tem ${open} item(ns) aberto(s)`)
+    return false
+  }
+  return !run.config.check || passesCheck(run)
+}
+
+// Quem prova e o comando, nao o modelo. A saida da falha vai para o prompt da proxima iteracao
+function passesCheck({ config, stateDir, log }) {
+  const failurePath = path.join(stateDir, CHECK_FAILURE_FILE)
+  try {
+    execSync(config.check, { cwd: config.cwd, stdio: 'pipe', timeout: config.timeoutMinutes * 60_000, maxBuffer: 50 * 1024 * 1024 })
+    fs.rmSync(failurePath, { force: true })
+    log(`Check passou: ${config.check}`)
+    return true
+  } catch (err) {
+    const output = `${err.stdout ?? ''}${err.stderr ?? ''}`.trim() || err.message
+    fs.writeFileSync(failurePath, output.slice(-CHECK_TAIL_CHARS))
+    log(`Promise recusada: "${config.check}" saiu com ${err.status ?? 'tempo esgotado'}, saida em ${CHECK_FAILURE_FILE}`)
+    return false
+  }
+}
+
+// So vale como ultima linha: no meio do texto ela costuma ser citacao ("nao emiti <promise>...")
+function endsWithPromise(text, promise) {
+  const lastLine = text.trim().split('\n').at(-1).replace(/^[\s`*]+|[\s`*]+$/g, '')
+  return lastLine === `<promise>${promise}</promise>`
+}
+
+function openItems(stateDir) {
+  return (readState(stateDir, 'progress.md').match(/^\s*[-*] \[ \]/gm) ?? []).length
+}
+
+// --- Execucao do claude ---
+
+// kind: finished (respondeu), unfinished (acabaram os turnos), failed (tempo ou servidor, vale repetir),
+//       blocked (login, cota, comando ausente: repetir nao resolve), cancelled
+function runClaude({ config, stateDir, signal, log }, prompt) {
+  const { ANTHROPIC_API_KEY: _apiKey, ...env } = process.env // com a chave no ambiente, -p cobra na API e ignora o plano
+
+  return new Promise(resolve => {
+    // prompt por stdin: na linha de comando o Windows corta em 32 mil caracteres
+    const child = spawn('claude', claudeArgs(config), { cwd: config.cwd, env, detached: !IS_WINDOWS, windowsHide: true })
+    let final = null
+    let stderr = ''
+
+    const settle = result => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+      resolve(result)
+    }
+    const kill = result => {
+      settle(result)
+      killTree(child.pid)
+      child.stdout.destroy()
+    }
+    const onAbort = () => kill({ kind: 'cancelled', text: '', detail: 'sinal recebido' })
+    const timer = setTimeout(
+      () => kill({ kind: 'failed', text: '', detail: `tempo esgotado (${config.timeoutMinutes} min)` }),
+      config.timeoutMinutes * 60_000
+    )
+    signal.addEventListener('abort', onAbort)
+
+    child.on('error', err => settle({ kind: 'blocked', text: '', detail: `abrir o claude: ${err.message}` }))
+    child.on('close', code => settle(classify(final, stderr.trim() || `saiu com codigo ${code} sem resultado`)))
+    child.stderr.on('data', chunk => (stderr += chunk))
+    readline.createInterface({ input: child.stdout }).on('line', line => {
+      const event = parseEvent(line)
+      if (event?.type === 'result') final = event
+      describe(event, config.cwd).forEach(text => log(`  ${text}`))
+    })
+    child.stdin.on('error', err => log(`  stdin: ${err.message}`))
+    child.stdin.end(prompt)
+  })
+}
+
+function claudeArgs(config) {
+  return [
+    '-p',
+    '--output-format', 'stream-json', '--verbose',
+    '--permission-mode', config.permissionMode,
+    '--permission-prompts', 'none',
+    '--max-turns', String(config.maxTurns),
+    ...(config.model ? ['--model', config.model] : []),
+    ...(config.mcp ? [] : ['--strict-mcp-config']),
+    '--disallowedTools', ...ALWAYS_DENIED
+  ]
+}
+
+function classify(final, processError) {
+  if (!final) return { kind: 'failed', text: processError, detail: processError.slice(0, 300) }
+
+  const text = final.result ?? (final.errors ?? []).join('\n')
+  if (final.terminal_reason === 'api_error') {
+    return { kind: final.api_error_status >= 500 ? 'failed' : 'blocked', text, detail: text.slice(0, 300) }
+  }
+  const stats = `${final.num_turns} turnos, ${Math.round(final.duration_ms / 1000)} s, US$ ${final.total_cost_usd.toFixed(3)} (estimativa)`
+  if (final.subtype !== 'success') return { kind: 'unfinished', text, detail: `${final.subtype}, ${stats}` }
+  return { kind: 'finished', text, detail: stats }
+}
+
+function parseEvent(line) {
+  try {
+    return JSON.parse(line)
+  } catch {
+    return null // linha que nao e evento, por exemplo aviso de hook
+  }
+}
+
+// Uma linha por ferramenta usada e uma por bloqueio, para o tail -f mostrar o que acontece
+function describe(event, cwd) {
+  const content = event?.message?.content
+  if (!Array.isArray(content)) return []
+  return content.flatMap(block => {
+    if (block.type === 'tool_use') return [`${block.name}: ${oneLine(withoutCwd(block.input.command ?? block.input.file_path ?? block.input.skill ?? '', cwd))}`]
+    if (block.type === 'tool_result' && block.is_error) return [`! ${oneLine(JSON.stringify(block.content))}`]
+    return []
+  })
+}
+
+function withoutCwd(text, cwd) {
+  return text.replaceAll(cwd, '.').replaceAll(cwd.replace(/\\/g, '/'), '.').replace(/^cd "?\."? && /, '').replaceAll('./', '')
+}
+
+function oneLine(text) {
+  return String(text).replace(/\s+/g, ' ').slice(0, 160)
+}
+
+function killTree(pid) {
+  if (!pid) return
+  try {
+    if (IS_WINDOWS) execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 10_000 })
+    else process.kill(-pid, 'SIGKILL')
+  } catch {
+    // ja tinha terminado
+  }
+}
+
+function stopRunner(stateDir) {
+  const pid = runningPid(stateDir)
+  if (!pid) {
+    console.log('Nenhum loop ativo nessa tarefa.')
+    return EXIT_CODE.done
+  }
+  if (IS_WINDOWS) killTree(pid)
+  else process.kill(pid, 'SIGTERM')
+  fs.rmSync(path.join(stateDir, 'runner.pid'), { force: true })
+  console.log(`Loop encerrado (pid ${pid}).`)
+  return EXIT_CODE.done
+}
+
+function runningPid(stateDir) {
+  const pid = Number(readState(stateDir, 'runner.pid'))
+  if (!pid) return null
+  try {
+    process.kill(pid, 0)
+    return pid
+  } catch {
+    return null
+  }
+}
+
+// --- Prompt ---
+
+function buildPrompt({ config, stateDir }, step, turn) {
+  const statePath = file => path.join(stateDir, file).replace(/\\/g, '/')
+  const stateFiles = ['context.md', 'progress.md', 'journal.md', 'plan.md', 'findings.md'].filter(file => readState(stateDir, file))
+  const promise = `<promise>${step.promise}</promise>`
+
+  return [
+    `[Ralph Loop: ${config.taskType} ${config.taskId} | ${step.label} | Iteration ${turn}/${step.maxIterations || 'unlimited'}]`,
+    '',
+    'You are in an AUTONOMOUS LOOP. Each iteration runs in a CLEAN session: you have NO memory of previous iterations. Everything you need is in the state files below. Nobody is watching, so never ask questions: decide and record why in the journal.',
+    '',
+    ...pipelineStatus(stateDir, step.phaseName),
+    ...stateFiles.flatMap(file => [`## State: ${file}`, '```markdown', readState(stateDir, file), '```', '']),
+    ...checkFailure(stateDir, config.check),
+    '## Task instructions',
+    readState(stateDir, step.promptFile),
+    '',
+    '## Rules for this iteration',
+    '1. Work on ONE pending item of progress.md, the next one, and stop',
+    ...(step.phaseName ? [`2. Stay in phase "${step.phaseName}"`] : ['2. Run the tests before marking the item']),
+    '3. Before the first code edit, invoke the `code-quality` skill and the skill of the language: a hook denies the edit without them',
+    '4. Commit the code with a conventional commit. The state files stay out of the commit',
+    '5. Mark the item with [x] in progress.md and add an entry "## Iteração N" to journal.md: 2 lines if it worked, full detail (what failed, why, lesson) if it did not',
+    '6. If the journal shows 2 iterations stuck on the same item, change the approach completely',
+    `7. Only when everything is done and proven, end your answer with ${promise} alone on the last line. Otherwise do not write that tag at all, not even to say it is missing`,
+    '',
+    '## State files to update',
+    ...[...new Set(['progress.md', 'journal.md', ...stateFiles])].map(file => `- ${statePath(file)}`)
+  ].join('\n')
+}
+
+function checkFailure(stateDir, check) {
+  const output = readState(stateDir, CHECK_FAILURE_FILE)
+  return output ? [`## The last completion was REFUSED: \`${check}\` failed. Fix this first`, '```', output, '```', ''] : []
+}
+
+function pipelineStatus(stateDir, currentPhase) {
+  if (!currentPhase) return []
+  return ['## Pipeline', ...readPhases(stateDir).map(p => `- ${p.name}: ${p.status}${p.name === currentPhase ? ' (CURRENT)' : ''}`), '']
+}
+
+// --- Fases ---
 
 function readPhases(stateDir) {
-  const phasesPath = path.join(stateDir, 'phases.json')
-  if (!fs.existsSync(phasesPath)) return []
+  const raw = readState(stateDir, 'phases.json')
+  if (!raw) return []
   try {
-    return JSON.parse(fs.readFileSync(phasesPath, 'utf8'))
-  } catch {
-    return []
+    return JSON.parse(raw)
+  } catch (err) {
+    throw new Error(`phases.json invalido: ${err.message}`)
   }
 }
 
 function updatePhaseStatus(stateDir, phaseName, status) {
-  const phasesPath = path.join(stateDir, 'phases.json')
-  const phases = readPhases(stateDir)
-  const phase = phases.find(p => p.name === phaseName)
-  if (phase) {
-    phase.status = status
-    phase.updatedAt = new Date().toISOString()
-    fs.writeFileSync(phasesPath, JSON.stringify(phases, null, 2))
-  }
+  const phases = readPhases(stateDir).map(p => (p.name === phaseName ? { ...p, status, updatedAt: new Date().toISOString() } : p))
+  fs.writeFileSync(path.join(stateDir, 'phases.json'), JSON.stringify(phases, null, 2))
 }
 
-function evaluateSkipCondition(condition, stateDir) {
-  // Simple condition evaluation based on state files
-  // Supports: "no_perf_target" — skip if no perf target in progress.md
-  //           "no_doc_gaps" — skip if no doc items in progress.md
-  const progressPath = path.join(stateDir, 'progress.md')
-  if (!fs.existsSync(progressPath)) return false
-  const progress = fs.readFileSync(progressPath, 'utf8')
-
-  switch (condition) {
-    case 'no_perf_target':
-      return !progress.includes('## Performance Target')
-    case 'no_doc_gaps':
-      return !progress.includes('## Documentation')
-    case 'no_test_gaps':
-      return !progress.includes('## Test Coverage')
-    default:
-      return false
-  }
+const SKIP_SECTION = {
+  no_perf_target: '## Performance Target',
+  no_doc_gaps: '## Documentation',
+  no_test_gaps: '## Test Coverage',
+  no_security_scope: '## Security'
 }
 
-// --- Prompt Builders ---
-
-function buildPhasePrompt(stateDir, config, phase, phaseIter, globalIter) {
-  const parts = []
-
-  parts.push(`[Ralph Loop — ${config.taskType}: ${config.taskId} | Phase: ${phase.name} | Iteration ${phaseIter}/${phase.maxIterations}]`)
-  parts.push('')
-  parts.push('You are in an AUTONOMOUS LOOP with PHASES. Each iteration runs in a CLEAN session — you have NO memory of previous iterations. Everything you need is in the state files below.')
-  parts.push('')
-
-  // Show phase pipeline status
-  const allPhases = readPhases(stateDir)
-  parts.push('## Pipeline Status')
-  for (const p of allPhases) {
-    const marker = p.name === phase.name ? '→' : ' '
-    const status = p.status === 'completed' ? '✅' : p.status === 'skipped' ? '⏭️' : p.status === 'in_progress' ? '🔄' : '⏳'
-    parts.push(`${marker} ${status} ${p.name}${p.name === phase.name ? ' (CURRENT)' : ''}`)
-  }
-  parts.push('')
-
-  // Inject state files
-  const stateFiles = ['progress.md', 'journal.md', 'plan.md', 'findings.md']
-  for (const file of stateFiles) {
-    const filePath = path.join(stateDir, file)
-    if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, 'utf8').trim()
-      if (content) {
-        parts.push(`## State: ${file}`)
-        parts.push('```markdown')
-        parts.push(content)
-        parts.push('```')
-        parts.push('')
-      }
-    }
-  }
-
-  // Phase-specific prompt
-  const phasePromptPath = path.join(stateDir, `prompt-${phase.name}.md`)
-  if (fs.existsSync(phasePromptPath)) {
-    parts.push('## Phase Instructions')
-    parts.push(fs.readFileSync(phasePromptPath, 'utf8').trim())
-    parts.push('')
-  }
-
-  // Phase completion rules
-  parts.push('## Rules for this phase iteration')
-  parts.push(`1. Read ALL state files above CAREFULLY before doing anything`)
-  parts.push(`2. You are in phase "${phase.name}" — focus ONLY on this phase's work`)
-  parts.push(`3. Work on 1 item per iteration`)
-  parts.push(`4. After completing work:`)
-  parts.push(`   a. Update progress.md — mark completed items with [x]`)
-  parts.push(`   b. Update journal.md — add this iteration's entry (adaptive: brief if success, detailed if failure)`)
-  parts.push(`   c. Commit code changes with conventional commits`)
-  parts.push(`5. When this phase's criteria are ALL met:`)
-  parts.push(`   - Output: <promise>${phase.completionPromise || 'PHASE_DONE'}</promise>`)
-  parts.push(`6. NEVER output the promise unless this phase is genuinely complete`)
-  parts.push(`7. If stuck 2+ iterations on same item (check journal), change approach`)
-  parts.push('')
-
-  // State file paths
-  parts.push('## State file paths (UPDATE these files directly)')
-  parts.push(`- Progress: ${path.join(stateDir, 'progress.md').replace(/\\/g, '/')}`)
-  parts.push(`- Journal: ${path.join(stateDir, 'journal.md').replace(/\\/g, '/')}`)
-  const extraFiles = ['plan.md', 'findings.md']
-  for (const f of extraFiles) {
-    if (fs.existsSync(path.join(stateDir, f))) {
-      parts.push(`- ${f}: ${path.join(stateDir, f).replace(/\\/g, '/')}`)
-    }
-  }
-
-  return parts.join('\n')
+function isSkippable(condition, stateDir) {
+  const section = SKIP_SECTION[condition]
+  const progress = readState(stateDir, 'progress.md')
+  return Boolean(section && progress && !progress.includes(section))
 }
 
-function buildPrompt(stateDir, config, iteration) {
-  const parts = []
-
-  parts.push(`[Ralph Loop — ${config.taskType}: ${config.taskId} | Iteration ${iteration}${config.maxIterations ? '/' + config.maxIterations : ''}]`)
-  parts.push('')
-  parts.push('You are in an AUTONOMOUS LOOP. Each iteration runs in a CLEAN session — you have NO memory of previous iterations. Everything you need is in the state files below.')
-  parts.push('')
-
-  const stateFiles = ['progress.md', 'journal.md', 'plan.md', 'findings.md']
-  for (const file of stateFiles) {
-    const filePath = path.join(stateDir, file)
-    if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, 'utf8').trim()
-      if (content) {
-        parts.push(`## State: ${file}`)
-        parts.push('```markdown')
-        parts.push(content)
-        parts.push('```')
-        parts.push('')
-      }
-    }
-  }
-
-  const promptPath = path.join(stateDir, 'prompt.md')
-  if (fs.existsSync(promptPath)) {
-    parts.push('## Task Instructions')
-    parts.push(fs.readFileSync(promptPath, 'utf8').trim())
-    parts.push('')
-  }
-
-  parts.push('## Rules for this iteration')
-  parts.push(`1. Read the state files above CAREFULLY before doing anything`)
-  parts.push(`2. Identify the NEXT pending item from progress.md`)
-  parts.push(`3. Work on ONLY that item (1 item per iteration)`)
-  parts.push(`4. After completing work:`)
-  parts.push(`   a. Update progress.md — mark completed items with [x]`)
-  parts.push(`   b. Update journal.md — add this iteration's entry`)
-  parts.push(`      - If SUCCESS on first try: 2-3 lines (criterion, result, commit)`)
-  parts.push(`      - If FAILED then fixed: full detail (what failed, why, how fixed, lesson learned)`)
-  parts.push(`   c. Commit your code changes with conventional commits`)
-  parts.push(`5. If ALL items in progress.md are [x] AND tests pass:`)
-  parts.push(`   - Output: <promise>${config.completionPromise}</promise>`)
-  parts.push(`6. NEVER output <promise>${config.completionPromise}</promise> unless genuinely done`)
-  parts.push(`7. If stuck on same item for 2+ iterations (check journal.md), change approach completely`)
-  parts.push('')
-
-  parts.push('## State file paths (UPDATE these files directly)')
-  parts.push(`- Progress: ${path.join(stateDir, 'progress.md').replace(/\\/g, '/')}`)
-  parts.push(`- Journal: ${path.join(stateDir, 'journal.md').replace(/\\/g, '/')}`)
-  if (fs.existsSync(path.join(stateDir, 'plan.md'))) {
-    parts.push(`- Plan: ${path.join(stateDir, 'plan.md').replace(/\\/g, '/')}`)
-  }
-  if (fs.existsSync(path.join(stateDir, 'findings.md'))) {
-    parts.push(`- Findings: ${path.join(stateDir, 'findings.md').replace(/\\/g, '/')}`)
-  }
-
-  return parts.join('\n')
-}
-
-// --- Claude Execution ---
-
-function runClaude(prompt, cwd, stateDir, iteration) {
-  const taskConfig = JSON.parse(fs.readFileSync(path.join(stateDir, 'config.json'), 'utf8'))
-
-  const promptFile = path.join(stateDir, `.prompt-iter-${iteration}.tmp`)
-  fs.writeFileSync(promptFile, prompt)
-
-  // config.json de run antigo nao tem o campo: mantem o comportamento de antes
-  const permissionMode = taskConfig.permissionMode ?? 'bypassPermissions'
-  const claudeArgs = [
-    '-p', prompt,
-    '--permission-mode', permissionMode,
-    '--disallowedTools', ...ALWAYS_DENIED,
-    '--output-format', 'text',
-    '--max-turns', String(taskConfig.maxTurns)
-  ]
-
-  if (taskConfig.model) {
-    claudeArgs.push('--model', taskConfig.model)
-  }
-
-  log(stateDir, `Running: claude -p [prompt] --permission-mode ${permissionMode} --max-turns ${taskConfig.maxTurns}`)
-
-  try {
-    // sem shell: o prompt carrega journal e codigo, e aspas/$() nele virariam comando
-    const output = execFileSync('claude', claudeArgs, {
-      cwd,
-      encoding: 'utf8',
-      maxBuffer: 50 * 1024 * 1024,
-      timeout: 600000,
-      stdio: ['pipe', 'pipe', 'pipe']
-    })
-
-    const iterLogPath = path.join(stateDir, `iteration-${iteration}.log`)
-    fs.writeFileSync(iterLogPath, output)
-    log(stateDir, `Claude output saved to iteration-${iteration}.log (${output.length} chars)`)
-
-    try { fs.unlinkSync(promptFile) } catch {}
-    return output
-  } catch (err) {
-    const errorOutput = err.stdout || err.stderr || err.message
-    log(stateDir, `Claude error in iteration ${iteration}: ${errorOutput.slice(0, 500)}`)
-
-    const iterLogPath = path.join(stateDir, `iteration-${iteration}.error.log`)
-    fs.writeFileSync(iterLogPath, errorOutput)
-
-    try { fs.unlinkSync(promptFile) } catch {}
-    return errorOutput
-  }
-}
-
-// --- Utility Functions ---
+// --- Configuracao ---
 
 function parseArgs(args) {
-  const config = {
-    taskType: null,
-    taskId: null,
-    maxIterations: 10,
-    completionPromise: 'DONE',
-    cwd: process.cwd(),
-    help: false,
-    maxTurns: 50,
-    model: null,
-    permissionMode: 'bypassPermissions'
-  }
-
+  let config = DEFAULTS
   for (let i = 0; i < args.length; i++) {
-    switch (args[i]) {
-      case '--help': case '-h':
-        config.help = true
-        break
-      case '--task-type':
-        config.taskType = args[++i]
-        break
-      case '--task-id':
-        config.taskId = args[++i]
-        break
-      case '--max-iterations':
-        config.maxIterations = parseInt(args[++i]) || 0
-        break
-      case '--completion-promise':
-        config.completionPromise = args[++i]
-        break
-      case '--cwd':
-        config.cwd = args[++i]
-        break
-      case '--max-turns':
-        config.maxTurns = parseInt(args[++i]) || 50
-        break
-      case '--model':
-        config.model = args[++i]
-        break
-      case '--permission-mode':
-        config.permissionMode = args[++i]
-        break
+    const flag = FLAGS[args[i]]
+    const option = OPTIONS[args[i]]
+    if (flag) {
+      config = { ...config, [flag]: true }
+      continue
     }
+    if (!option) throw new Error(`opcao desconhecida: ${args[i]} (veja --help)`)
+    if (args[i + 1] === undefined) throw new Error(`falta o valor de ${args[i]}`)
+    config = option(config, args[++i])
   }
-
   return config
 }
 
-function validateConfig(config) {
-  if (!config.taskType) {
-    console.error('Error: --task-type required (implement|review|refactor|test|debug|migrate|docs|perf)')
-    process.exit(1)
-  }
-  if (!config.taskId) {
-    console.error('Error: --task-id required')
-    process.exit(1)
-  }
-  const validTypes = ['implement', 'review', 'refactor', 'test', 'debug', 'migrate', 'docs', 'perf']
-  if (!validTypes.includes(config.taskType)) {
-    console.error(`Error: --task-type must be one of: ${validTypes.join(', ')}`)
-    process.exit(1)
-  }
-  if (!PERMISSION_MODES.includes(config.permissionMode)) {
-    console.error(`Error: --permission-mode must be one of: ${PERMISSION_MODES.join(', ')}`)
-    process.exit(1)
-  }
+function wholeNumber(name, value, min) {
+  const number = Number(value)
+  if (!Number.isInteger(number) || number < min) throw new Error(`${name} precisa ser inteiro a partir de ${min}, veio "${value}"`)
+  return number
 }
 
-function printHelp() {
-  console.log(`
-Ralph Runner v2 — External Loop Engine with Phase Orchestration
-
-USAGE:
-  node ralph-runner.js --task-type <type> --task-id <id> [OPTIONS]
-
-OPTIONS:
-  --task-type <type>          Loop type: implement|review|refactor|test|debug|migrate|docs|perf
-  --task-id <id>              Task identifier (ticket ID, PR number, description slug)
-  --max-iterations <n>        Max iterations for simple loops (default: 10, 0 = unlimited)
-  --completion-promise <text> Promise phrase for simple loops (default: DONE)
-  --cwd <path>                Working directory (default: current)
-  --max-turns <n>             Max turns per claude -p call (default: 50)
-  --model <model>             Model override (e.g., sonnet, opus)
-  --permission-mode <mode>    bypassPermissions (default; hooks and ALWAYS_DENIED still apply),
-                              auto (classifier blocks risky actions), acceptEdits or dontAsk
-  -h, --help                  Show this help
-
-PHASE ORCHESTRATION:
-  If phases.json exists in the state dir, the runner executes phases sequentially.
-  Each phase has its own prompt, max iterations, and completion promise.
-  See ralph-implement skill for an example of phase setup.
-
-MONITORING:
-  tail -f .claude/ralph-state/<task-id>/output.log
-
-CANCEL:
-  Use /ralph-cancel inside Claude Code, or:
-  kill $(cat .claude/ralph-state/<task-id>/runner.pid)
-  `)
+function stateDirFor(config) {
+  if (!config.taskId) throw new Error('falta --task-id')
+  return path.join(config.cwd, '.claude', 'ralph-state', config.taskId)
 }
 
-function ensureStateDir(cwd, taskId) {
-  const stateDir = path.join(cwd, '.claude', 'ralph-state', taskId)
-  fs.mkdirSync(stateDir, { recursive: true })
-  return stateDir
+function validateConfig(config, stateDir) {
+  if (!TASK_TYPES.includes(config.taskType)) throw new Error(`--task-type precisa ser: ${TASK_TYPES.join(', ')}`)
+  if (!PERMISSION_MODES.includes(config.permissionMode)) throw new Error(`--permission-mode precisa ser: ${PERMISSION_MODES.join(', ')}`)
+
+  const phases = readPhases(stateDir).filter(p => p.status !== 'completed' && p.status !== 'skipped')
+  const hasPhases = readPhases(stateDir).length > 0
+  const promptFiles = hasPhases ? phases.map(p => phaseStep(p).promptFile) : ['prompt.md']
+  const missing = promptFiles.filter(file => !readState(stateDir, file))
+  if (missing.length > 0) throw new Error(`falta em ${stateDir}: ${missing.join(', ')}`)
+
+  const pid = runningPid(stateDir)
+  if (pid) throw new Error(`ja existe um loop ativo nessa tarefa (pid ${pid}). Encerre com --stop`)
 }
 
-function writeConfig(stateDir, config) {
-  const configPath = path.join(stateDir, 'config.json')
-  fs.writeFileSync(configPath, JSON.stringify({
-    taskType: config.taskType,
-    taskId: config.taskId,
-    maxIterations: config.maxIterations,
-    completionPromise: config.completionPromise,
-    maxTurns: config.maxTurns,
-    model: config.model,
-    permissionMode: config.permissionMode,
-    cwd: config.cwd,
-    startedAt: new Date().toISOString()
-  }, null, 2))
-}
+// --- Arquivos de estado ---
 
-function writePid(stateDir) {
-  fs.writeFileSync(path.join(stateDir, 'runner.pid'), String(process.pid))
-}
-
-function cleanupPid(stateDir) {
-  try { fs.unlinkSync(path.join(stateDir, 'runner.pid')) } catch {}
+function readState(stateDir, file) {
+  const filePath = path.join(stateDir, file)
+  return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8').trim() : ''
 }
 
 function readIteration(stateDir) {
-  const iterPath = path.join(stateDir, '.iteration')
-  try {
-    return parseInt(fs.readFileSync(iterPath, 'utf8').trim()) || 1
-  } catch {
-    return 1
-  }
+  return Number(readState(stateDir, '.iteration')) || 1
 }
 
-function writeIteration(stateDir, n) {
-  fs.writeFileSync(path.join(stateDir, '.iteration'), String(n))
+function writeIteration(stateDir, number) {
+  fs.writeFileSync(path.join(stateDir, '.iteration'), String(number))
 }
 
-function log(stateDir, message) {
+function createLogger(stateDir) {
   const logPath = path.join(stateDir, 'output.log')
-  const timestamp = new Date().toISOString().slice(11, 19)
-  const line = `[${timestamp}] ${message}\n`
-  fs.appendFileSync(logPath, line)
-  process.stdout.write(line)
-}
-
-function notify(message) {
-  try {
-    if (process.platform === 'darwin') {
-      execFileSync('osascript', ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Ralph Loop"', '-e', 'end run', message], {
-        stdio: 'ignore',
-        timeout: 10000,
-      })
-      return
-    }
-    execSync(
-      `powershell -NoProfile -Command "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(5000, 'Ralph Loop', '${message.replace(/'/g, "''")}', 'Info'); Start-Sleep -Seconds 2; $n.Dispose()"`,
-      { stdio: 'ignore', timeout: 10000 }
-    )
-  } catch {}
-}
-
-function compactJournalIfNeeded(stateDir, threshold) {
-  const journalPath = path.join(stateDir, 'journal.md')
-  if (!fs.existsSync(journalPath)) return
-
-  const content = fs.readFileSync(journalPath, 'utf8')
-  const iterationBlocks = content.split(/^## Itera/m).filter(Boolean)
-
-  if (iterationBlocks.length <= threshold + 1) return
-
-  log(stateDir, `Compacting journal: ${iterationBlocks.length - 1} iterations found, threshold ${threshold}`)
-
-  const lines = content.split('\n')
-  const headerEnd = lines.findIndex((l, i) => i > 0 && l.startsWith('## '))
-  const header = lines.slice(0, headerEnd > 0 ? headerEnd : 1).join('\n')
-
-  const iterations = []
-  let currentIter = null
-
-  for (const line of lines) {
-    const iterMatch = line.match(/^## Itera[çc][aã]o (\d+)\s*(.*)$/)
-    if (iterMatch) {
-      if (currentIter) iterations.push(currentIter)
-      currentIter = { num: parseInt(iterMatch[1]), status: iterMatch[2].trim(), lines: [line] }
-    } else if (line.startsWith('## Resumo')) {
-      if (currentIter) iterations.push(currentIter)
-      currentIter = null
-    } else if (currentIter) {
-      currentIter.lines.push(line)
-    }
+  return message => {
+    const line = `[${new Date().toTimeString().slice(0, 8)}] ${message}\n`
+    fs.appendFileSync(logPath, line)
+    process.stdout.write(line)
   }
-  if (currentIter) iterations.push(currentIter)
+}
 
-  if (iterations.length <= threshold) return
+const WINDOWS_TOAST = [
+  'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
+  '$n = New-Object System.Windows.Forms.NotifyIcon',
+  '$n.Icon = [System.Drawing.SystemIcons]::Information',
+  '$n.Visible = $true',
+  "$n.ShowBalloonTip(5000, 'Ralph Loop', $env:RALPH_MESSAGE, 'Info')",
+  'Start-Sleep -Seconds 2',
+  '$n.Dispose()'
+].join('; ')
 
-  const toCompact = iterations.slice(0, iterations.length - threshold)
-  const toKeep = iterations.slice(iterations.length - threshold)
+function notify({ log }, message) {
+  const [command, args] = IS_WINDOWS
+    ? ['powershell', ['-NoProfile', '-Command', WINDOWS_TOAST]]
+    : ['osascript', ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Ralph Loop"', '-e', 'end run', message]]
+  if (!IS_WINDOWS && process.platform !== 'darwin') return
+  try {
+    execFileSync(command, args, { stdio: 'ignore', timeout: 10_000, env: { ...process.env, RALPH_MESSAGE: message } })
+  } catch (err) {
+    log(`Aviso na tela falhou: ${err.message.split('\n')[0]}`)
+  }
+}
 
-  const summaryLines = toCompact.map(iter => {
-    const body = iter.lines.join('\n')
-    const criterion = body.match(/Crit[eé]rio:?\s*"?(.+?)"?\s*$/m)?.[1] || 'N/A'
-    const commit = body.match(/Commit:?\s*(.+)$/m)?.[1] || ''
-    const hasFailure = /falh|fail|error|erro/i.test(body)
-    const lesson = body.match(/Li[çc][aã]o:?\s*(.+)$/m)?.[1] || ''
+// Resume as iteracoes antigas do journal e deixa as ultimas JOURNAL_KEEP por extenso
+function compactJournalIfNeeded({ stateDir, log }) {
+  const content = readState(stateDir, 'journal.md')
+  const blocks = content.split(/^(?=## )/m)
+  const iterations = blocks.filter(b => /^## Itera[çc][aã]o \d+/.test(b))
+  if (iterations.length <= JOURNAL_KEEP) return
 
-    let line = `- ${iter.status || '?'} Itera ${iter.num}: ${criterion}`
-    if (commit) line += ` — ${commit}`
-    if (hasFailure && lesson) line += ` | Licao: ${lesson}`
-    return line
-  })
+  const old = new Set(iterations.slice(0, -JOURNAL_KEEP))
+  const previousSummary = blocks.find(b => b.startsWith('## Resumo')) ?? '## Resumo das iteracoes antigas\n'
+  const others = blocks.filter(b => !old.has(b) && b !== previousSummary)
+  const [header, ...rest] = others[0].startsWith('## ') ? ['# Journal\n\n', ...others] : others
 
-  const newContent = [
+  fs.writeFileSync(path.join(stateDir, 'journal.md'), [
     header,
-    '',
-    `## Resumo (iteracoes 1-${toCompact[toCompact.length - 1].num})`,
-    ...summaryLines,
-    '',
-    ...toKeep.flatMap(iter => [...iter.lines, ''])
-  ].join('\n')
-
-  fs.writeFileSync(journalPath, newContent)
-  log(stateDir, `Journal compacted: ${toCompact.length} iterations summarized, ${toKeep.length} kept detailed`)
+    `${previousSummary.trimEnd()}\n${[...old].map(summarizeIteration).join('\n')}\n\n`,
+    ...rest
+  ].join(''))
+  log(`Journal compactado: ${old.size} iteracoes resumidas`)
 }
 
-function escapeRegex(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function summarizeIteration(block) {
+  const title = block.split('\n')[0].replace(/^## /, '')
+  const field = name => block.match(new RegExp(`${name}:?\\**:?\\s*(.+)$`, 'mi'))?.[1].trim()
+  const details = [field('Crit[eé]rio'), field('Commit'), field('Li[çc][aã]o')].filter(Boolean)
+  return `- ${[title, ...details].join(' | ')}`
 }
+
+module.exports = { buildPrompt, classify, compactJournalIfNeeded, endsWithPromise, parseArgs }

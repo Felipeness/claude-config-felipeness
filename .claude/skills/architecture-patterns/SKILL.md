@@ -298,6 +298,22 @@ Logic at CDN edge nodes (Cloudflare Workers, Vercel Edge Functions).
 
 ## 7. Decision Framework
 
+### Inside one service: Vertical Slice or Hexagonal
+
+Chosen per service, by what the service does. These are the two main options.
+
+| Question | If yes |
+|---|---|
+| Is the service a list of operations that barely talk to each other? | Vertical Slice |
+| Is there a business rule that does not fit in a single operation? | Hexagonal |
+| Is the same rule called by HTTP and by a queue? | Hexagonal |
+| Can a database, queue or partner be swapped, or has it been? | Hexagonal, with a port on that output |
+
+- They combine: slices outside, ports only where a real swap exists
+- In functional style a port is a function type and an adapter is the function that implements it
+- Never Hexagonal for simple CRUD. Never one architecture for every service
+- Modular Monolith when several contexts share one deployable (each module picks Vertical Slice or Hexagonal inside). Clean Architecture when the team already works that way
+
 ### Start here (almost always)
 - Modular Monolith + Feature Flags + Circuit Breakers + Outbox Pattern
 - Covers 90% of production needs

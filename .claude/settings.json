@@ -2,8 +2,14 @@
   "env": {
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
     "CLAUDE_CODE_NO_FLICKER": "1",
-    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5",
-    "MAX_MCP_OUTPUT_TOKENS": "100000"
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
+    "MAX_MCP_OUTPUT_TOKENS": "100000",
+    "PONYTAIL_SUBAGENT_MATCHER": "^$"
+  },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
   },
   "includeCoAuthoredBy": false,
   "permissions": {
@@ -22,40 +28,33 @@
       "mcp__context7",
       "mcp__deepwiki"
     ],
+    "deny": [
+      "Read(~/.aws/credentials*)",
+      "Read(~/.ssh/id_ed25519)",
+      "Read(~/.ssh/*.pem)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.npmrc)",
+      "Read(~/.kube/config)"
+    ],
+    "ask": [
+      "mcp__claude_ai_Gmail__send_message",
+      "mcp__claude_ai_Gmail__reply",
+      "mcp__claude_ai_Gmail__forward",
+      "mcp__claude_ai_Slack__slack_send_message",
+      "mcp__claude_ai_Slack__slack_schedule_message",
+      "mcp__claude_ai_Google_Calendar__create_event",
+      "mcp__claude_ai_Google_Calendar__update_event",
+      "mcp__claude_ai_Google_Calendar__delete_event",
+      "mcp__claude_ai_Google_Drive__share_file",
+      "mcp__atlassian__executeDestructive",
+      "Bash(gh pr merge *)",
+      "Bash(rtk gh pr merge *)",
+      "PowerShell(gh pr merge *)"
+    ],
     "defaultMode": "auto"
   },
-  "model": "opus",
   "hooks": {
     "PostToolUse": [
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/typecheck-after-edit.js",
-            "timeout": 10,
-            "statusMessage": "Typechecking..."
-          },
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/lint-after-edit.js",
-            "timeout": 10,
-            "statusMessage": "Linting..."
-          },
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/csharp-after-edit.js",
-            "timeout": 15,
-            "statusMessage": "Regras de C#..."
-          },
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/pipeline-gate.js",
-            "timeout": 10,
-            "statusMessage": "Checking pipeline gates..."
-          }
-        ]
-      },
       {
         "matcher": "Bash",
         "hooks": [
@@ -63,32 +62,7 @@
             "type": "command",
             "command": "node ~/.claude/hooks/mirror-pr-reminder.js",
             "timeout": 10,
-            "statusMessage": "Checking mirror PR..."
-          },
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/validate-pr-body.js",
-            "timeout": 10,
-            "statusMessage": "Validating PR body..."
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Agent|Task",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/guard-fork-dispatch.js",
-            "timeout": 5,
-            "statusMessage": "Checando roteamento de subagente..."
-          },
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/guard-skills-dispatch.js",
-            "timeout": 5,
-            "statusMessage": "Checando skills obrigatorias do brief..."
+            "if": "Bash(*gh*pr*create*)"
           }
         ]
       },
@@ -97,23 +71,211 @@
         "hooks": [
           {
             "type": "command",
+            "command": "node ~/.claude/hooks/vigia-ci.js",
+            "asyncRewake": true,
+            "timeout": 1800,
+            "if": "Bash(*git*push*)"
+          },
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/vigia-ci.js pr",
+            "asyncRewake": true,
+            "timeout": 1800,
+            "if": "Bash(*gh*pr*create*)"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/lint-after-edit.js",
+            "timeout": 10,
+            "statusMessage": "Lint..."
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/stop-check.js",
+            "timeout": 10,
+            "async": true
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/skills-gate.js",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/csharp-after-edit.js",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
             "command": "node ~/.claude/hooks/bash-pre-checks.js",
-            "timeout": 3,
+            "timeout": 10,
             "statusMessage": "Pre-bash checks..."
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/trava-comandos.js",
+            "timeout": 10,
+            "onFailure": "block",
+            "statusMessage": "Conferindo o comando..."
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/pre-pr-gate.js",
+            "if": "Bash(*gh* pr *)",
+            "timeout": 600,
+            "onFailure": "block",
+            "statusMessage": "Conferindo a PR..."
           },
           {
             "type": "command",
             "command": "node ~/.claude/hooks/pre-pr-gate.js",
-            "if": "Bash(gh pr create*)",
-            "timeout": 180,
-            "statusMessage": "Rodando gate verificar-entrega..."
-          },
+            "if": "Bash(*az* repos pr create*)",
+            "timeout": 600,
+            "onFailure": "block",
+            "statusMessage": "Conferindo a PR..."
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
           {
             "type": "command",
             "command": "node ~/.claude/hooks/pre-pr-gate.js",
-            "if": "Bash(az repos pr create*)",
-            "timeout": 180,
-            "statusMessage": "Rodando gate verificar-entrega..."
+            "timeout": 600,
+            "onFailure": "block",
+            "statusMessage": "Conferindo a PR..."
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__(atlassian__(create|update|add|edit|transition|execute).*|claude_ai_Slack__slack_(send|schedule|create|update|add).*|claude_ai_Gmail__(create_draft|update_draft|send_message|reply|forward)|claude_ai_Google_(Docs|Drive|Calendar|Sheets|Slides)__(create|update|append).*)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/trava/mencao.js",
+            "timeout": 5,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rtk hook claude",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/rede-git.js",
+            "timeout": 20,
+            "if": "Bash(git *)"
+          },
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/rede-git.js",
+            "timeout": 20,
+            "if": "Bash(rm *)"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/gate-comentario-pr.js",
+            "timeout": 10,
+            "if": "Bash(gh *)"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/merge-verde.js",
+            "timeout": 60,
+            "onFailure": "block",
+            "statusMessage": "Conferindo o CI antes do merge...",
+            "if": "Bash(*gh* pr merge*)"
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/rede-git.js",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/gate-comentario-pr.js",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/merge-verde.js",
+            "timeout": 60,
+            "onFailure": "block",
+            "statusMessage": "Conferindo o CI antes do merge..."
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/despacho.js",
+            "timeout": 10
           }
         ]
       },
@@ -123,12 +285,12 @@
           {
             "type": "command",
             "command": "node ~/.claude/hooks/pipeline-precheck.js",
-            "timeout": 10,
-            "statusMessage": "Checking pipeline prerequisites..."
+            "timeout": 10
           },
           {
             "type": "command",
-            "command": "node ~/.claude/hooks/skills-gate.js"
+            "command": "node ~/.claude/hooks/skills-gate.js",
+            "timeout": 10
           }
         ]
       },
@@ -137,33 +299,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ~/.claude/hooks/enforce-design-first.js",
-            "timeout": 10,
-            "statusMessage": "Checking design-first policy..."
-          },
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/skills-gate.js"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "rtk hook claude"
-          }
-        ]
-      }
-    ],
-    "SessionEnd": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash ~/.claude/hooks/cleanup-temp-files.sh",
+            "command": "node ~/.claude/hooks/skills-gate.js",
             "timeout": 10
           }
         ]
@@ -175,97 +311,88 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.claude/hooks/post-compact-context.sh",
+            "command": "node ~/.claude/hooks/estado-apos-compactar.js",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/trabalho-sem-push.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/stop-check.js",
             "timeout": 10,
-            "statusMessage": "Re-injecting context..."
+            "async": true
           }
         ]
       }
     ],
     "Stop": [
       {
-        "matcher": "",
         "hooks": [
           {
             "type": "command",
-            "command": "node ~/.claude/hooks/ralph-stop-hook.js",
-            "timeout": 10,
-            "statusMessage": "Checking Ralph Loop..."
+            "command": "node ~/.claude/hooks/stop-check.js",
+            "timeout": 180,
+            "statusMessage": "Rodando o check do repositório..."
+          },
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/fechamento.js",
+            "timeout": 10
           }
         ]
       }
     ],
-    "TaskCompleted": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/task-completed-verify.js",
-            "timeout": 10,
-            "statusMessage": "Verifying completion..."
-          }
-        ]
-      }
-    ],
-    "TaskCreated": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/task-created-validate.js",
-            "timeout": 10,
-            "statusMessage": "Validating task..."
-          }
-        ]
-      }
-    ],
-    "TeammateIdle": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/teammate-idle-check.js",
-            "timeout": 10,
-            "statusMessage": "Checking pending tasks..."
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
+    "UserPromptExpansion": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "node ~/.claude/hooks/skills-obrigatorias.js",
+            "command": "node ~/.claude/hooks/skills-gate.js",
             "timeout": 10
           }
         ]
       }
     ]
   },
+  "worktree": {
+    "baseRef": "head"
+  },
   "statusLine": {
     "type": "command",
     "command": "claude-statusline render"
   },
   "enabledPlugins": {
-    "claude-code-setup@claude-plugins-official": true,
-    "claude-md-management@claude-plugins-official": true,
-    "commit-commands@claude-plugins-official": true,
-    "feature-dev@claude-plugins-official": true,
+    "claude-code-setup@claude-plugins-official": false,
+    "claude-md-management@claude-plugins-official": false,
+    "commit-commands@claude-plugins-official": false,
+    "feature-dev@claude-plugins-official": false,
     "frontend-design@claude-plugins-official": true,
     "gopls-lsp@claude-plugins-official": true,
-    "hookify@claude-plugins-official": true,
+    "hookify@claude-plugins-official": false,
     "playground@claude-plugins-official": false,
-    "ponytail@ponytail": true,
-    "pr-review-toolkit@claude-plugins-official": true,
+    "pr-review-toolkit@claude-plugins-official": false,
     "pyright-lsp@claude-plugins-official": true,
     "security-guidance@claude-plugins-official": true,
     "skill-creator@claude-plugins-official": false,
-    "superpowers@claude-plugins-official": true,
-    "typescript-lsp@claude-plugins-official": true
+    "superpowers@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": true,
+    "ponytail@ponytail": true,
+    "superpowers@superpowers-marketplace": true
   },
   "extraKnownMarketplaces": {
     "ponytail": {
@@ -273,28 +400,25 @@
         "source": "github",
         "repo": "DietrichGebert/ponytail"
       }
+    },
+    "superpowers-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "obra/superpowers-marketplace"
+      }
     }
   },
-  "alwaysThinkingEnabled": true,
-  "effortLevel": "xhigh",
   "modelSettings": {
-    "claude-fable-5": {
+    "claude-sonnet-5-6": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5": {
+      "effortLevel": "medium",
       "autoCompactWindow": 1000000
     },
     "claude-fable-5-1": {
       "effortLevel": "medium",
-      "autoCompactWindow": 1000000
-    },
-    "claude-fable-5-2": {
-      "autoCompactWindow": 1000000
-    },
-    "claude-haiku-5-5": {
-      "autoCompactWindow": 1000000
-    },
-    "claude-opus-4-7": {
-      "autoCompactWindow": 1000000
-    },
-    "claude-opus-4-8": {
       "autoCompactWindow": 1000000
     },
     "claude-opus-5": {
@@ -305,21 +429,38 @@
       "effortLevel": "medium",
       "autoCompactWindow": 1000000
     },
-    "claude-sonnet-5": {
-      "effortLevel": "medium",
+    "claude-fable-5-2": {
+      "effortLevel": "high",
       "autoCompactWindow": 1000000
     },
     "claude-sonnet-5-5": {
       "autoCompactWindow": 1000000
+    },
+    "claude-haiku-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-8": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-7": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "high"
     }
   },
   "autoDreamEnabled": true,
   "theme": "dark-daltonized",
   "switchModelsOnFlag": false,
   "remoteControlAtStartup": false,
+  "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true,
   "autoSave": true,
   "includeFileContext": true,
   "includeLineNumbers": true,
-  "preferShorterResponses": false
+  "preferShorterResponses": false,
+  "bashEditDiffEnabled": true
 }

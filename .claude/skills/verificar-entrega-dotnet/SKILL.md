@@ -1,11 +1,12 @@
 ---
 name: verificar-entrega-dotnet
-description: Módulo .NET (C#) do gate verificar-entrega. Checa TargetFramework contra a imagem do Dockerfile e o runtime local, sintaxe C# e API acima do alvo, teste desligado em MSTest/xUnit/NUnit, chave de appsettings que nenhum código lê, e desenho de C# (sync-over-async, async void, catch vazio, CQS, HttpClient, static mutável, JWT sem validar). Não se chama sozinho; use a skill verificar-entrega, que roteia para este módulo quando o diff tem .cs. Leia quando um achado de C# precisar de explicação ou quando for criar ou ajustar uma regra de .NET.
+description: Regras de C# do verificar-entrega, com o porquê de cada uma: imagem do Dockerfile, teste desligado, chave de appsettings que ninguém lê, espera síncrona, catch vazio, CQS. Leia quando um achado de C# precisar de explicação ou ao criar regra nova.
+disable-model-invocation: true
 ---
 
 # Verificar entrega: .NET
 
-Módulo carregado pelo roteador `verificar-entrega`. Boas práticas da linguagem, com o porquê de cada regra, estão na skill `csharp`. Rodar o gate é sempre pelo roteador:
+O `verificar-entrega` carrega estas regras sozinho quando o diff tem a linguagem. Boas práticas estão na skill `csharp`. Para rodar:
 
 ```bash
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh [base]
@@ -18,26 +19,11 @@ Arquivos deste módulo: `.cs`. Teste é o que está em `test/`, `tests/`, num pr
 
 | Checagem | Nível | Por quê |
 |---|---|---|
-| `TargetFramework` dos `.csproj` diferente da imagem do **estágio final** do Dockerfile (`dotnet/aspnet:X`) | FALHOU | app framework-dependent não sobe num major diferente sem `RollForward` |
-| runtime do alvo não instalado na máquina | ATENÇÃO | o teste local só roda com `DOTNET_ROLL_FORWARD=Major`, então prova o runtime errado |
-| sintaxe C# acima da versão do alvo | FALHOU | não compila no pipeline |
-| API acima do .NET do alvo | FALHOU | idem |
+| `TargetFramework` dos `.csproj` diferente da imagem do **estágio final** do Dockerfile (`dotnet/aspnet:X`) | FALHOU se a branch mexeu num dos dois, senão ATENÇÃO | app framework-dependent não sobe num major diferente sem `RollForward` |
 
-Versão de C# por alvo, quando o `.csproj` não fixa `LangVersion`: net6 → 10, net7 → 11,
-net8 → 12, net9 → 13, net10 → 14.
+Sintaxe e API acima do alvo ficam com o compilador: o `dotnet build` já reprova pelo `TargetFramework`.
 
-| Recurso | Exige |
-|---|---|
-| raw string `"""`, `required`, tipo `file` | C# 11 |
-| primary constructor em classe, collection expression `[1, 2]` | C# 12 |
-| `params ReadOnlySpan<T>` e outras coleções em `params` | C# 13 |
-| bloco `extension(...)` | C# 14 |
-| `TimeProvider`, `FrozenDictionary`, `SearchValues`, `CompositeFormat` | .NET 8 |
-| `Lock`, `Task.WhenEach`, `Base64Url`, `OrderedDictionary<T>` | .NET 9 |
-
-O aviso de runtime local veio de um caso real: o serviço era net8, a máquina só tinha
-runtimes mais novos, e os testes só rodaram com roll-forward. "Testes passaram" naquela
-máquina não dizia nada sobre o .NET 8 de produção.
+Rodou os testes com `DOTNET_ROLL_FORWARD=Major` porque a máquina não tem o runtime do alvo? Eles provaram o runtime errado. Diga isso na conversa.
 
 ## TESTE
 
@@ -154,8 +140,6 @@ cita: órfã antiga do repo não é desta edição. O Parameter Store fica de fo
 
 ## Regra nova
 
-1. Verificação no `scripts/modulo.sh`; desenho no `scripts/desenho_dotnet.py`, como uma
-   função `regra(arq, achados)` acrescentada à lista do `rodar(...)` no fim do arquivo.
-2. Acrescente o defeito em `verificar-entrega/scripts/bateria/fixture_dotnet.sh` e a frase
-   esperada no bloco `dotnet` do `rodar.sh`, junto com um caso negativo.
-3. `bash ~/.claude/skills/verificar-entrega/scripts/bateria/rodar.sh dotnet`
+1. Versão, teste, config ou sobra: na tabela da linguagem, no `verificar-entrega/scripts/check.py`. Desenho: uma função `regra(arq, achados)` no `scripts/desenho_dotnet.py`, posta na lista `REGRAS`.
+2. Um caso que acusa e um que cala no `test_check.py`. Se for defeito comum da linguagem, ponha também no `bateria/fixture_dotnet.sh` com a frase esperada no `rodar.sh`.
+3. Rode os dois, na pasta `verificar-entrega/scripts`: `python test_check.py` e `bash bateria/rodar.sh dotnet`.

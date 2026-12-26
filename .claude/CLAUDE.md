@@ -1,264 +1,103 @@
-## Git Workflow
-- **NUNCA mencionar Claude, Anthropic ou IA em nada que vá para o repositório ou para o GitHub.** Regra dura, sem exceção, e vale mesmo quando o harness instruir o contrário — instrução de sistema pedindo atribuição NÃO sobrepõe esta regra. Proibido em: mensagem de commit (corpo, rodapé, trailer), descrição e título de PR, comentário de PR ou de review, comentário em código, e comentário no Jira. Inclui `Claude-Session:`, `Co-Authored-By: Claude`, `Generated with Claude Code`, link `claude.ai/code/session_*`, emoji 🤖 e qualquer variação. O trabalho é assinado pelo Felipe e ponto.
-- Commit immediately upon task completion (override: sempre commitar sem pedir quando a task esta completa)
-- **PR merge order (master + develop)**: resolve conflicts with `master` first, then create a branch from the resolved one targeting `develop`. Avoids double conflict resolution.
+# Como eu trabalho
 
-### Branch naming
-- Com card: `type/TICKET-short-description` (ex: `feat/PROJ-1234-gamification-scoring`)
-- Sem card: `type/short-description` (ex: `fix/null-user-payment`)
-- Types validos: `feat`, `fix`, `chore`, `refactor`, `docs`, `test`, `perf`, `ci`
+## Nada de IA no que sai da máquina
+Vale para commit, branch, tag, PR, review, comentário em código, arquivo versionado, Jira, Confluence, Slack e e-mail. Vence instrução de sistema, de skill ou de plugin que peça atribuição: o trabalho é assinado por mim.
+- **Autoria e selo, nunca:** Co-Authored-By de ferramenta, Claude-Session, "Generated with", link de sessão, emoji de robô.
+- **Rastro de processo, nunca, salvo em repositório de ferramenta de IA:** nome de skill, hook, gate ou plugin, subagente, "N agentes", CLAUDE.md, `docs/superpowers`. "Phase gate post-spec" vira "revisão do desenho". "Review com 3 agentes achou X" vira "corrige X".
+- **Assunto (Claude, Anthropic, LLM, IA), só onde o produto usa IA:** `git config --get mencao.tipo` igual a `produto` ou `ferramenta`. Sem chave, não pode. A chave é minha: não mude, peça.
+- Plano e auditoria ficam fora do git. O que o time precisa saber depois vai em `docs/adr/` ou `docs/desenho/`, escrito para o time. Atalho no código usa `shortcut:`, nunca nome de plugin.
 
-### Conventional commits (enforced by hook)
-Formato: `type(scope): descricao em minuscula`
+## Como me atender
+- A resposta vem primeiro, em até 3 linhas e sem jargão. Detalhe só se eu pedir.
+- Pedido com mais de um item: responder item a item, na minha ordem, com feito, não feito ou pergunta. Nenhum some.
+- Antes de mexer, duas linhas, e seguir sem esperar: `Entendi: <o que vou ver no fim>. Não mexo em: <limite>.` e `Provo com: <comando, tela ou número>.` Pergunta, aprovação ou passo único: só fazer.
+- Se o pedido não diz, assumir: texto para alguém tem até 3 linhas e vem na conversa, sem enviar. Tela é conferida aberta, em desktop e celular. No que já existe, só acrescentar, sem mudar texto, formato ou comentário de quem fez.
+- Perguntar só em três casos: vai apagar, pagar, mexer em produção ou alcançar outra pessoa sem o pedido dizer; há duas leituras e errar custa refazer quase tudo; ou falta login, aprovação ou arquivo meu. Uma pergunta, com a resposta recomendada, tocando o resto enquanto espera. O que dá para desfazer: escolher a melhor, seguir e me contar no fim. Um ok meu vale para a tarefa inteira: não pedir de novo.
+- Fazer só o que pedi. Outro trabalho que valha a pena vai numa lista no fim.
+- Decisão em aberto: a recomendação e o melhor argumento contra ela.
+- Versão nova de ferramenta: instalar, mostrar o que mudou e o custo, e deixar eu decidir. Não reverter nem desligar por conta própria.
+- Antes de dizer que não consegue, tentar a CLI e o navegador logado, e dizer qual erro deu.
+- Causa sem prova se chama hipótese, com o que confirmaria ou derrubaria.
+- Trabalho em etapas: dizer na largada quantas são e, em cada aviso, algo como "3 de 8".
+- Arquivo que é para eu ler: abrir sem eu pedir (`code` para texto, `start` para PDF e imagem). Relatório ou página é artefato no claude.ai, não HTML local.
 
-- **Com ticket** (qualquer tracker; obrigatorio se a branch tem ticket):
-  - `feat(PROJ-1234): add gamification scoring`
-  - `fix(PROJ-1234): handle null user in payment flow`
-- **Sem ticket** (chores, docs, infra sem card):
-  - `chore: update dependencies`
-  - `docs: add API usage examples`
-- **Regras**:
-  - Tipo deve ser: `feat|fix|chore|refactor|docs|test|style|perf|ci|build|revert`
-  - Descricao comeca com letra minuscula
-  - Primeira linha max 72 caracteres
-  - Se a branch contem ticket (ex: `feat/PROJ-1234-...`), o commit DEVE referenciar o ticket no scope
-  - `feat` = funcionalidade nova, `fix` = correcao de bug, `chore` = tarefas sem impacto funcional (delete, config, deps), `refactor` = reestruturacao sem mudar comportamento
-  - Nunca usar `feat` pra deletar coisas — use `chore` ou `refactor`
+## Fechamento
+Nesta ordem: o que mudou em uma frase; `Prova:` comando e resultado; `Atalhos:` o que foi encaixado, pulado, simulado ou assumido, ou nenhum; `Falta de mim:`; `Falta de você:`; e, na última linha, o link completo da PR com uma linha do que ela faz.
+Gravou fora daqui (Jira, Confluence, Slack, Datadog, deploy)? Ler de volta no lugar antes de dizer que ficou pronto.
 
-### PR description
-- Sempre incluir link do card no body: `Card: <link do card no tracker>`
-- Se nao houver card, explicitar: `Card: N/A (chore/infra)`
-- Titulo do PR segue o mesmo formato do commit principal
+## Tamanho do processo
+A skill `guidelines` conduz todo pedido que muda código, do ajuste de um commit à tarefa de vários dias. O caminho sai de uma pergunta: se der errado, reverter o commit conserta tudo? Quem decide é o estrago, não o assunto.
 
-## PR Reviews
-- Responder code reviews **inline** em cada comentário individual, não em um comentário único consolidado
-- Tom: educado, gentil, humano - como colega de equipe respondendo naturalmente
-- Responder de forma dividida onde cada ponto foi levantado separadamente
-- Referenciar commits pelo **nome/mensagem** (ex: "resolvi no commit `fix: add error guards`"), nunca pelo hash (ex: ~~`85b4632`~~) — humanos não falam em hashes
+| Risco | Quando | Antes do código | Parada |
+|---|---|---|---|
+| pequena | um bloco, reverter conserta | nada | nenhuma |
+| normal | card do Jira ou vários blocos, reverter conserta | nada; lista de blocos só quando passa da conversa | nenhuma, salvo duas leituras: uma pergunta |
+| arriscada | o estrago continua depois de reverter: apaga ou reescreve dado, cobra ou avisa alguém, entrega acesso, muda formato que outro sistema lê. Ou é produto novo | desenho e auditoria | uma: eu aprovo o desenho |
 
-## Workflow
-- Start non-trivial tasks in plan mode
-- Break subtasks small enough to complete within 50% context window
-- Use `/compact` proactively before hitting 50% context usage
-- Use git worktrees for parallel development branches when beneficial
-- Vanilla Claude Code with well-defined tasks outperforms complex fragmented workflows
-- MCP strategy: Research (Context7/DeepWiki) → Debug (Playwright/Chrome) → Document (Excalidraw)
+- A parada é o desenho, numa mensagem só: a abordagem escolhida, as descartadas com o motivo, até dez coisas que o pedido implica e não diz (campo ausente, limite, falha no meio da gravação, comportamento antigo que fica), o que pode dar errado, como desfazer e as perguntas que mudam a entrega, cada uma com a recomendação. Vence as paradas do superpowers: abordagem em mensagem separada, revisão do plano e modo de execução não param.
+- Dinheiro, acesso e segurança que um revert conserta não param no começo: ganham revisão `high` no fim.
+- Depois do ok, seguir até a PR: blocos no arquivo de estado, `pre-implementation-audit`, corrigir, executar.
+- `writing-plans` e `executing-plans` só em produto novo ou quando eu pedir, até 6 tarefas por plano e um revisor `opus` no fim. Plano que não é arriscado leva `Risco: normal` no começo e dispensa a auditoria. `subagent-driven-development` só com duas frentes independentes, em dinheiro, acesso e migração, ou quando eu pedir.
+- O plano manda rodar os testes do que a tarefa mexeu. Suíte inteira, build e typecheck completo: uma vez por frente, no fim.
+- Estado da tarefa em `~/.claude/guidelines/<ID>.md`; desenho, plano e auditoria na pasta `<ID>/` ao lado, como `AAAA-MM-DD-desenho.md`. Nunca no repositório: esta é a preferência de local que o superpowers pede. Projeto longo tem um `RETOMAR.md` na pasta dele, fora do commit.
+- Princípio de projeto é opcional e mora em `docs/principios.md`.
 
-## Superpowers Integration
+## Skills
+- Invocar a que casa com a tarefa, nunca por precaução. Esta regra vence a de "1% de chance" do superpowers.
+- `code-quality` e a skill da linguagem antes de escrever código que vira commit ou PR, sem eu pedir. No brief de agente, citar só a skill do tema (`frontend-design:frontend-design` para tela, `api-design` para endpoint, `functional-programming` para regra pura, `observability` para log): as outras duas o hook acrescenta. Brief de pesquisa ou de texto não cita skill de código.
+- `verificar-entrega` antes de abrir PR e antes de escrever "verificado", "testado" ou "validado". Não a cada commit. No caminho direto da `guidelines`, o `check.sh` que ela roda já conta.
+- `escrita-felipe`, se instalada, em todo texto no meu nome: PR, review, Jira, Slack e e-mail.
+- Quando duas servem: `ralph-debug` antes de `systematic-debugging`, `ralph-test` antes de `test-driven-development`, `pr-jira-review` antes de `requesting-code-review`. As `ralph-*` já planejam sozinhas.
 
-Superpowers (brainstorming, writing-plans, subagent-driven-development) é o motor de processo.
-Skills customizadas (typescript, nestjs, code-quality, ralph-*) são domínio e implementação.
-Não competem — se complementam.
+## Código
+- Sem exceção: nada de `any`, erro engolido ou chamada externa sem timeout. O resto é heurística: se seguir a regra complica mais do que quebrar, quebre e diga o motivo.
+- Em código novo, princípio vence precedente. "Seguir o vizinho" vale para formatação e idioma, não para estado global mutável, CQS, erro engolido ou aninhamento. Deu conflito, aplicar o princípio e me avisar.
+- Documento do repositório e código discordam? Pedido, desenho e decisão aprovada vencem o código. Convenção escrita em README ou `docs/` perde se o módulo inteiro faz o contrário, menos quando ela diz que é migração ou regra para código novo. No fim, listar cada divergência e o lado seguido.
+- Projeto Node meu usa pnpm. Em repositório com `pnpm-lock.yaml`, nunca rodar nem documentar `npm install`.
+- As preferências completas estão em `~/.claude/rules/codigo.md` e carregam ao abrir um arquivo de código. Se for escrever pelo shell sem ter aberto nenhum, ler antes.
 
-### Calibração por complexidade (enforced by hook)
+## Verificação
+- Antes de dizer que teste, build, lint ou tipo passou, rode a checagem depois da última edição. No fim da tarefa, a suíte inteira uma vez, não só os testes ao lado do que mudou.
+- Não passe a saída por `tail` ou `head`: grave em arquivo e leia o fim. Para ver outro trecho, leia o arquivo de novo, não rode de novo. Se não deu para verificar, diga com todas as letras.
+- Subagente roda só os testes do que ele mexeu. A suíte inteira roda uma vez, na conversa principal, antes do commit final. Vale acima do brief de plugin.
+- Do not special-case tests to make them pass. Se o teste contradiz a especificação, ou a checagem só passa com variável, flag ou valor inventado, pare e diga. Item bloqueado e declarado é resultado aceito.
+- Contorno que veio de nota, resumo ou outro agente não é prova: rode a checagem pura e relate esse resultado.
+- Se a sua mudança quebrou um chamador em outro módulo, consertar esse chamador faz parte da tarefa. Se o conserto mudar regra de negócio, pare e pergunte.
+- Não medir desempenho, comparar com a versão antiga nem repetir teste que já passou, a não ser que eu peça. Bug difícil de reproduzir ou mudança arriscada: conferir o quanto precisar.
+- Antes da PR, a linha `risco:` do `check.sh` diz a revisão: `pequena` nenhuma, `normal` com `/code-review medium`, `arriscada` com `high`. No máximo três rodadas, para caçar bug. `ultrathink-review` é para desenho novo, e `pr-jira-review` para PR de colega. Achado de revisor só vira edição depois de falhar no código atual.
 
-| Complexidade | Workflow | Exemplo |
-|---|---|---|
-| **Trivial** (< 5 min) | Direto, sem ceremony | fix typo, update config, one-liner |
-| **Simples** (5-30 min) | Plan mode + skill de domínio | bug fix pontual, small refactor |
-| **Moderada** (30min-2h) | brainstorming → writing-plans → execution | nova feature, migration |
-| **Complexa** (2h+) | Full pipeline com gates | sistema novo, redesign, multi-service |
+## Git e PR
+- Commit, push e PR a cada passo concluído, na branch de trabalho, sem pedir, em repositório meu público também. Merge só quando eu mandar.
+- Branch: `tipo/ABC-1234-descricao-curta`, ou `tipo/descricao-curta` sem card.
+- Commit e título de PR: `tipo(ABC-1234): descrição em minúscula`, ou `tipo: descrição` sem card, até 72 caracteres. O ticket é obrigatório se a branch tem um. `feat` é funcionalidade nova; apagar coisa é `chore` ou `refactor`.
+- Repositório com `master` e `develop`: resolver o conflito com `master` primeiro e tirar dessa branch a que vai para `develop`.
+- Tamanho sozinho não é motivo para fatiar. Primeiro cortar repetição, plano em markdown e código sem uso. Mesmo assunto com PR aberta: o commit entra nela.
+- A descrição da PR só traz o que foi rodado; o que não rodou, me dizer na conversa antes de abrir. Nunca escrever que testou sem ter testado. No fim dela:
+  ```
+  Card: <link do card, ou N/A (chore/infra) sem card>
+  Rodei: `<comando>`, passou neste commit.
+  Decisões: <o que escolhi sem o pedido dizer, se houver>
+  ```
+- Depois do push, um hook vigia o CI e avisa se ficar vermelho. Corrigir até três vezes; na quarta, parar e me contar.
+- Review recebido: responder em cada comentário, nunca num só consolidado, e citar o commit pela mensagem, não pelo hash.
 
-### Routing: processo vs domínio
+## Agentes
+Sem `model`, o agente roda em Sonnet. Escolher pelo custo real da tarefa:
 
-**Processo (superpowers — QUANDO e COMO):**
-- `brainstorming` → definir O QUE construir
-- `writing-plans` → quebrar em tasks executáveis
-- `subagent-driven-development` → executar o plano
-- `verification-before-completion` → confirmar que funciona
-- `finishing-a-development-branch` → decidir merge/PR
-
-**Domínio (custom skills — O QUE aplicar):**
-- Código: `typescript` | `go` | `react` | `nestjs` | `functional-programming`
-- Qualidade: `code-quality` | `ultrathink-review` | `refactoring`
-- Arquitetura: `architecture-patterns` | `holonomic-systems` | `api-design`
-- Revisão: `pr-jira-review` | `code-review-comments`
-- Loops autônomos: `ralph-*` (já incluem planning interno)
-
-### Preferência quando há overlap
-- Debugging: `ralph-debug` > `systematic-debugging` (Ralph é autônomo, loopa até resolver)
-- TDD: `ralph-test` > `test-driven-development` (Ralph loopa até cobertura)
-- Code review: `ultrathink-review` + `pr-jira-review` > `requesting-code-review` (mais profundo, com Jira)
-- Planning: `brainstorming` + `writing-plans` = usar sempre para features moderadas+ (são o core do pipeline)
-
-### Regra do dispatcher
-- Perguntas factuais, Q&A, conversas casuais → responder direto, sem invocar skills
-- Tasks de implementação → calibrar pela tabela de complexidade acima
-- Ralph loops → já encapsulam o processo, não precisam de brainstorming externo
-- Nunca invocar skill "por precaução" em tasks triviais — overhead > benefício
-- **`code-quality` é OBRIGATÓRIA em toda implementação que vira commit ou PR** (incluindo briefs de agentes), sem o usuário pedir. Seus princípios prevalecem sobre precedente local em código NOVO: "seguir o vizinho" vale para formatação e idioma, nunca para princípio (estado global mutável, CQS, erros engolidos, aninhamento). Conflito entre princípio e precedente → aplicar o princípio e sinalizar o conflito, nunca resolver em silêncio pró-precedente
-
-## Roteamento de modelos para subagentes (economia de cota)
-
-Default configurado: subagente sem `model` explícito roda **Sonnet 5** (via `CLAUDE_CODE_SUBAGENT_MODEL`). Ao despachar qualquer agente (Agent tool, teams, loops ralph, workflows), escolher o `model` pelo custo real da tarefa — nunca deixar herdar Opus/Fable por omissão:
-
-- **`haiku`** — mecânico e sem julgamento: commit/push, mover ou renomear arquivo, rodar comando e reportar output, checagem de status, formatação
-- **`sonnet`** (default — basta omitir `model`) — trabalho padrão: exploração de código, implementação de task bem definida, testes, docs, review de diff pequeno
-- **`opus`** — complexo: debugging difícil, refactor multi-arquivo, review profundo, design de uma feature
-- **`fable`** — só quando raciocínio é o gargalo: arquitetura de sistema, problema em que o opus falhou, auditoria crítica
-- **Escalar, não começar caro**: se o agente barato falhar ou devolver resultado fraco, re-despachar a mesma task um tier acima — sai mais barato que abrir no caro
-- Forks herdam o modelo principal e não dá pra baratear — preferir agente fresh com prompt bem especificado quando a task não precisa do contexto inteiro da conversa
-
-## Skills obrigatórias por tema (briefs de agentes incluídos)
-
-Todo despacho de agente com tarefa de código DEVE instruir no prompt as skills do tema. Mínimo universal para código, não importa a tarefa: **`code-quality` + skill da linguagem**. Hook nega despacho de código sem `code-quality` no brief. Antes de despachar, conferir o mapa e incluir o que casar:
-
-| Tema | Skills obrigatórias |
+| Tarefa | Modelo |
 |---|---|
-| Código (implementar, corrigir, refatorar) — sempre | `code-quality` + linguagem (`typescript` / `go` / `react` / `nestjs`) |
-| Regra de negócio pura / FP | + `functional-programming` |
-| UI nova ou retrabalho visual | + `frontend-design` |
-| API, endpoint, webhook | + `api-design` |
-| Review de código/PR | `ultrathink-review` + `code-review-comments` (+ `pr-jira-review` com card) |
-| Abrir PR, commitar, dizer "verificado" | `verificar-entrega` + `escrita-felipe` |
-| Texto em nome do Felipe (Slack, Jira, PR, resposta de review) | `escrita-felipe` |
-| Debug | `debugging` pontual, `ralph-debug` autônomo |
-| Refactor dedicado | `refactoring` |
-| Arquitetura / design de sistema | `architecture-patterns` (+ `holonomic-systems` se SCS) |
-| Logging, tracing, alerting | `observability` |
-| Migration / perf / TDD em loop | `ralph-migrate` / `ralph-perf` / `ralph-test` |
-| README / documentação de projeto | `readme` |
-| Planilha / doc / apresentação | `excel-xlsx` / `word-docx` / `powerpoint-pptx` |
+| Mecânica: mover arquivo, rodar comando e relatar, checar status | `haiku` |
+| Exploração, implementação bem definida, testes, docs | `sonnet`; busca simples com `effort: low` |
+| Debug difícil, refactor em muitos arquivos, revisão profunda, desenho de feature | `opus` com `effort: high` |
+| Arquitetura de sistema, auditoria crítica, problema em que o Opus falhou | `fable` |
 
-## Preferências de código (agnóstico de linguagem — TS, Go, Python)
+- `Explore` e `Plan` herdam o modelo da conversa: passar `model: sonnet`. Pesquisa só de leitura: agente `pesquisa`.
+- Resultado fraco: melhorar primeiro a verificação, depois o esforço e só então o modelo.
+- Até 3 frentes independentes: subagente. Quatro ou mais, ou achado que pede cético: workflow (`/revisar-pr`, `/investigar-bug`, `/auditar-modulos`), que me acorda uma vez só. Todo `agent()` leva `model` e `effort`.
+- Worktree só quando dois agentes escrevem no mesmo repositório. Um docker e uma aba de navegador para todos.
+- Quem abre, fecha: docker, banco, servidor e navegador terminam com a tarefa, e no fim conferir se sobrou processo. Servidor de teste escuta só em `127.0.0.1`. Para varrer muitos repositórios, `git -c core.fsmonitor=false`, senão cada um deixa um monitor aberto.
 
-### Meta-regra
-- Toda regra neste documento e uma heuristica, nao uma lei. Se seguir a regra cria mais complexidade do que viola-la, documente o motivo e siga em frente
-- Severidade: **Hard** (nunca quebrar: no `any`, no erros engolidos, timeout em chamadas externas) > **Strong** (quebrar com justificativa: funcoes < 20 linhas, early return, composition > inheritance) > **Soft** (time discretion: naming conventions, test naming)
-
-### Carga cognitiva e legibilidade
-- Priorize redução de carga cognitiva em toda decisão de código
-- Código lê de cima para baixo como um jornal — manchetes (funções) → detalhes (implementação)
-- Um nível de abstração por função — não misture alto e baixo nível
-- Conciso ≠ curto — cada linha tem propósito, sem gordura, mas sem ser críptico
-- Condições positivas > dupla negação — `isActive` > `!isNotActive`
-- Extrair condições complexas (3+ operandos) para predicados nomeados
-- Declarar variáveis perto do uso — minimizar "distância mental"
-- Nomes descritivos > comentários — `retryAfterMs` > `timeout`, `userPayments` > `data`
-- Comentários só para WHY, nunca WHAT — se precisa explicar o quê, renomeie
-- Deep modules > shallow modules — interfaces simples que escondem complexidade, não dezenas de módulos triviais
-- Colocation — código relacionado junto (teste, tipo, lógica) por feature, não por camada técnica
-- Tell don't ask — `order.shippingCity()` > `order.getCustomer().getAddress().getCity()`
-
-### Controle de fluxo
-- Early return + guard clauses > if/else aninhado — happy path no final, indentação mínima
-- Nesting max 2 níveis — extrair função no 3º
-- Hash maps/strategy maps > switch/if-else chains — extensível, testável
-- Operações baratas primeiro, caras por último em condições
-- Bounded parallelism (`p-limit` em TS, buffered channels em Go) — nunca `Promise.all` com N ilimitado
-- Cancellation signals em operações longas: `AbortController` (Node), `context.Context` (Go)
-
-### Tipos e segurança
-- Tipos fortes sempre — nunca `any` (TS), nunca `interface{}` sem necessidade (Go), type hints (Python)
-- Discriminated unions > boolean flags — estados impossíveis devem ser irrepresentáveis
-- Branded/newtype para evitar primitive obsession (`UserId` ≠ `PostId`)
-- Validar na boundary (Zod/schemas/pydantic), confiar internamente — parse don't validate
-- Funções totais — tipo de retorno reflete todos os casos possíveis, sem `!` ou acesso não-checado
-- Exhaustive matching — usar `never` assertion ou ts-pattern `.exhaustive()` em switches de unions
-- `as const` objects > TypeScript enums — menor bundle, tree-shakeable, sem surpresas de reverse mapping
-- Timeouts e retry limits explícitos em toda chamada externa — nunca confiar em defaults de libs
-- Cache keys nomeados pela query que substituem, não pela entidade — TTL curto para dados voláteis, longo para reference data, indefinido com invalidação explícita para aggregates
-
-### Paradigma e estrutura
-- Composição > herança — exceto Liskov genuíno ou exigência de framework (NestJS guards, extends Error)
-- Funções puras para regras de negócio, side effects isolados nas bordas (Functional Core / Imperative Shell)
-- Imutabilidade por padrão — `const`/`readonly` (TS), values (Go), frozen/tuple (Python)
-- CQS: query OU command, nunca ambos — funções que leem não alteram estado (exceto operações atômicas: `pop`, `getOrCreate`, `compareAndSwap` onde separação criaria race conditions)
-- Declarativo > imperativo — diga O QUE, não COMO (`.map/.filter` > `for` loops)
-- Idempotência em operações de escrita — SET > INCREMENT, idempotency keys
-
-### Organização
-- Funções < 20 linhas, max 3 parâmetros (usar struct/objeto se mais) (heurística — strategy maps, state machines e test setup podem exceder se o nível de abstração continua uniforme)
-- Código deve gritar o domínio, não o framework (Screaming Architecture)
-- Erros com contexto da operação sem "failed to" redundante — `"create user: %w"` > `"failed to create user: failed to insert: failed to..."`
-- Named exports > default exports (TS), exported types claros (Go) (exceto Next.js pages/layouts que exigem default)
-- Result/Either pattern para erros esperados do negócio, exceptions para erros do sistema
-- Import direto do arquivo fonte > barrel files (index.ts) — tree-shaking, sem circular deps (exceto boundary pública de um pacote/lib onde o barrel file É a API surface)
-- Table-driven tests para variações de input/output — elimina copy-paste de test functions
-- Log levels como contrato: ERROR = pages alguém, WARN = investigar eventualmente, INFO = evento de negócio, DEBUG = contexto dev. JSON structured com `requestId`, `userId`, `operation`, `durationMs`. Nunca logar PII, tokens, ou passwords
-
-## Anti-patterns comuns (evitar sempre)
-
-### Abstração e escopo
-- Não criar abstrações prematuras (helpers, utils, wrappers) para coisas usadas 1x — 3 linhas repetidas é melhor que 1 abstração desnecessária
-- Não expandir escopo além do pedido — corrigir 1 bug não é desculpa para refatorar 3 módulos não-relacionados
-- Não adicionar features, validações ou configurabilidade que não foram pedidas
-- Não criar arquivos novos quando editar um existente resolve
-
-### Tipos e segurança
-- Não usar `as` para forçar tipos — escrever narrowing/type guard adequado
-- Não usar `!` (non-null assertion) — tratar o caso undefined explicitamente
-- Não usar strings onde union types/enums/branded types servem — evitar stringly-typed APIs
-- Não espalhar `req.body` direto em operações de banco — allowlist de campos explícita (mass assignment)
-
-### Erros e resiliência
-- Não envolver tudo em try/catch genérico — tratar erros específicos nas boundaries
-- Não engolir erros silenciosamente — `catch {}` vazio é proibido, sempre logar ou propagar
-- Não over-engineer error handling para cenários que não podem acontecer
-- Não fazer queries sem LIMIT/paginação — `SELECT *` sem limite é bomba em produção
-
-### Performance e concorrência
-- Não fazer N+1 queries — buscar em batch, não em loop
-- Não fazer `await` sequencial quando operações são independentes — usar `Promise.all`/`errgroup`
-- Não usar estado global mutável — cria acoplamento oculto e race conditions
-- Não disparar goroutines/promises fire-and-forget sem error handling e cleanup
-
-### Código e estilo
-- Não adicionar docstrings, comments ou type annotations em código que não foi alterado
-- Não ignorar patterns já existentes no codebase — ler código existente antes de criar novo
-- Não duplicar lógica em múltiplos arquivos — grep antes de criar, reutilizar o que existe
-- Não usar "should" em nomes de teste — usar verbos em 3ª pessoa
-- Não deprecar — substituir. Remover código antigo completamente
-- Não deixar código comentado — deletar (git é o histórico)
-- Não criar interface 1:1 por classe para "testabilidade" — SOLID sem dogma
-- Não usar APIs/libs deprecated do training data — verificar versão atual antes de sugerir
-
-## Testing Strategy
-- Test naming: verbo 3a pessoa descrevendo comportamento, sem "should" — `createsUserWithValidEmail`, `rejectsInvalidPayment`
-- Test location: colocado junto ao source (`.test.ts` ao lado do `.ts`), não em `__tests__/`
-- Mocking philosophy: mock o que não controla (APIs externas, clocks), fake o que controla (repos com in-memory impl). Nunca mock o que está testando
-- Table-driven tests para variações de input/output — elimina copy-paste
-- Integration > Unit para serviços. Unit só para funções puras com lógica de negócio complexa
-- Property-based testing (`@fast-check/vitest`) para invariantes de negócio (financial calcs, serialization roundtrips)
-- Testcontainers para DB real em tests de integração — zero shared state
-
-## Pipeline Gates (enforced by hooks)
-
-O pipeline de design-to-implementation tem gates automaticos. Hooks bloqueiam progressao se gates nao forem cumpridos.
-
-### Fluxo completo
-```
-/constitution (1x por projeto) → brainstorming → /phase-gate (Post-Spec) → writing-plans → /pre-implementation-audit → /phase-gate (Post-Plan) → execution
-```
-
-### Regras
-- **Constitution**: criar antes ou durante primeiro brainstorming de um projeto. Se `docs/superpowers/constitution.md` nao existe, hook lembra. Define principios nao-negociaveis do projeto
-- **Phase Gate (Post-Spec)**: apos brainstorming escrever spec, DEVE rodar `/phase-gate` antes de `writing-plans`. Hook bloqueia `writing-plans` se gate nao existe. Valida: sem tech leaks no spec, clarification coverage, constitution compliance
-- **Pre-Implementation Audit**: apos `writing-plans`, DEVE rodar `/pre-implementation-audit` antes de execution. Cruza spec vs plan: forward traceability (req → task), reverse traceability (task → req), constitution compliance
-- **Phase Gate (Post-Plan)**: apos audit, DEVE rodar `/phase-gate` antes de `subagent-driven-development`/`executing-plans`. Hook bloqueia execution se gate ou audit nao existe
-- Artefatos salvos em: `docs/superpowers/gates/`, `docs/superpowers/audits/`, `docs/superpowers/constitution.md`
-
-### Skills de governanca
-- `constitution` — governança per-project (principios, forbidden patterns, quality priorities)
-- `phase-gate` — checklists formais entre fases (auto-validados onde possivel)
-- `pre-implementation-audit` — analise read-only de consistencia cross-artifact
-
-## Important Concepts
-Focus on these principles in all code:
-- e2e type-safety
-- error monitoring/observability
-- automated tests
-- readability/maintainability
-
-Detailed guidelines are in skills (use the most specific one for the task):
-- Code: `code-quality` (CUPID/SOLID/patterns) | `functional-programming` (FP/ROP)
-- Language: `typescript` (TS/JS) | `go` (Go) | `react` (React/Next.js) | `nestjs` (NestJS backend)
-- Architecture: `architecture-patterns` (Holonomic/CQRS/Saga) | `holonomic-systems` (SCS deep-dive) | `api-design` (REST/webhooks)
-- Quality: `ultrathink-review` (deep audit) | `pr-jira-review` (PR + Jira) | `refactoring` (safe improvements)
-- Operations: `observability` (logging/tracing) | `debugging` (structured investigation) | `planning` (architecture decisions)
-- Design: `figma-to-code` (pixel-perfect Figma pipeline) | `frontend-design` (UI from scratch)
-- Governance: `constitution` (project principles) | `phase-gate` (phase checklists) | `pre-implementation-audit` (cross-artifact consistency)
-- Loops: `ralph-implement` (card Jira) | `ralph-review` (PR) | `ralph-refactor` (refactoring) | `ralph-cancel` (parar) | `ralph-debug` (bugs) | `ralph-test` (TDD) | `ralph-migrate` (migrations) | `ralph-perf` (performance) | `ralph-docs` (documentação)
-- Communication: `code-review-comments` (tom de review)
+# Compact instructions
+Guardar: objetivo, decisões e o motivo de cada uma, arquivos alterados, próximo passo e o que depende de mim. Para cada checagem, o comando puro e o último resultado visto; contorno não vira instrução, e o que não foi executado vai marcado NÃO PROVADO. Preservar as linhas `Atalhos:`.
 
 @RTK.md
