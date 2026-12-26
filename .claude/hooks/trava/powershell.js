@@ -32,14 +32,16 @@ const CREDENCIAL_RE = /\.aws[\\/]credentials$|\.ssh[\\/](?:id_\w+|[\w.-]+\.pem)$
 const SEGREDO_IMPRESSO_RE = /(?<![\]!])\$env:\w*(?:KEY|TOKEN|SECRET|PASSWORD)(?![\w.([]|\s+-)/i;
 const LIXO_RE = /^\*\.(?:log|tmp|bak|pyc)$/i;
 const EXECUTAVEL_RE = /\.(?:exe|msi|ps1|bat|cmd)$/i;
+const MAXIMO_DE_LEITURAS = 20;
 const PS_CHAVES = ['recurse', 'force', 'confirm', 'whatif', 'verbose', 'debug', 'directory', 'file', 'hidden', 'name', 'raw', 'append', 'nonewline', 'passthru'];
 const PS_CAMINHOS = ['path', 'literalpath', 'pspath', 'lp', 'destination', 'outfile', 'filepath'];
 
-// Opções do powershell.exe, que também aceita barra no lugar do traço, e as do Start-Process que não pedem valor.
+// As opções do powershell.exe que mudam a leitura. Ele também aceita barra no lugar do traço.
 const opcaoDoHost = (nomes) => new RegExp(String.raw`^(?:--?|//?)(?:${nomes})$`, 'i');
-const HOST_COM_VALOR_RE = opcaoDoHost(String.raw`ex\w*|ep|w\w*|v\w*|inp\w*|if|o\w*|ps\w*|conf\w*|cus\w*|set\w*`);
-const HOST_SEM_VALOR_RE = opcaoDoHost(String.raw`no\w*|[sm]ta|l\w*|i|int\w*`);
-const START_SEM_VALOR_RE = /^-(?:wait|pass\w*|non\w*|use\w*|loa\w*)$/i;
+const HOST_OPCAO_RE = opcaoDoHost(String.raw`[a-z]\w*`);
+const HOST_CODIGO_RE = opcaoDoHost(String.raw`c(?:o|om\w*|wa)?`);
+const HOST_CODIFICADO_RE = opcaoDoHost(String.raw`e(?:nc?\w*|c)?`);
+const HOST_ARQUIVO_RE = opcaoDoHost('f(?:i|il|ile)?');
 
 // "powershell -Command '...'" dentro do Bash: quase todo PowerShell das sessões chega por aqui.
 const PS_NO_BASH_RE = new RegExp(
@@ -83,36 +85,50 @@ const palavrasDoBash = (texto) => (texto.match(/(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*
 const palavrasDoWindows = (texto) => (texto.match(/(?:"(?:[^"\\]|\\[\s\S])*"|[^\s"])+/g) || []).map((palavra) =>
   palavra.replace(/"((?:[^"\\]|\\[\s\S])*)"/g, (_, duplas) => duplas.replace(/\\"/g, '"')));
 
-// Código de dentro de "powershell -Command ..." ou "-EncodedCommand ...". Só olha as opções do começo:
-// depois de -Command, "-File" e "-e" já são texto do script.
+// Código de dentro de "powershell -Command ..." ou "-EncodedCommand ...". Só olha as opções do começo: depois de
+// -Command, "-File" e "-e" já são texto do script. O que vem depois de outra opção pode ser o valor dela ou o código:
+// entra como código e a leitura segue.
 function codigosEmbutidos(args) {
+  const codigos = [];
   let i = 0;
-  while (HOST_COM_VALOR_RE.test(args[i]) || HOST_SEM_VALOR_RE.test(args[i])) i += HOST_COM_VALOR_RE.test(args[i]) ? 2 : 1;
-  const [opcao = '', ...resto] = args.slice(i);
-  if (opcaoDoHost(String.raw`e(?:nc?\w*|c)?`).test(opcao)) return [Buffer.from(resto[0] || '', 'base64').toString('utf16le')];
-  if (opcaoDoHost('f(?:i|il|ile)?').test(opcao)) return [];
-  return [(opcaoDoHost(String.raw`c\w*`).test(opcao) ? resto : [opcao, ...resto]).join(' ')];
+  for (; HOST_OPCAO_RE.test(args[i]); i++) {
+    if (HOST_ARQUIVO_RE.test(args[i])) return codigos;
+    if (HOST_CODIFICADO_RE.test(args[i])) return [...codigos, Buffer.from(args[i + 1] || '', 'base64').toString('utf16le')];
+    if (HOST_CODIGO_RE.test(args[i])) return [...codigos, args.slice(i + 1).join(' ')];
+    if (i + 1 === args.length || HOST_OPCAO_RE.test(args[i + 1])) continue;
+    i++;
+    if (codigos.length < MAXIMO_DE_LEITURAS) codigos.push(args.slice(i).join(' '));
+  }
+  return [...codigos, args.slice(i).join(' ')];
 }
 
-// Start-Process recebe o programa separado dos argumentos: monta a linha que ele executaria.
-function codigosDoStartProcess(args, vars) {
-  const [programas, argumentos, soltos, ignorados] = [[], [], [], []];
-  let destino = soltos;
+// Separa o que o Start-Process recebeu. Valor de opção que não é o programa nem os argumentos fica com os soltos.
+function partesDoStartProcess(args, vars) {
+  const partes = { programas: [], argumentos: [], soltos: [] };
+  let destino = 'soltos';
   let esperaValor = false;
   for (const el of args) {
-    const opcao = !el.citado && !el.grupo && /^-([a-z])\w*$/i.exec(el.v)?.[1].toLowerCase();
-    if (opcao) {
-      esperaValor = !START_SEM_VALOR_RE.test(el.v);
-      destino = { f: programas, a: argumentos }[opcao] || ignorados;
+    if (!el.citado && !el.grupo && /^-[a-z]\w*$/i.test(el.v)) {
+      destino = /^-a/i.test(el.v) ? 'argumentos' : /^-(?:f|(?:ps)?path$)/i.test(el.v) ? 'programas' : 'soltos';
+      esperaValor = true;
       continue;
     }
-    if (!esperaValor && !el.virgula) destino = soltos;
+    if (!esperaValor && !el.virgula) destino = 'soltos';
     esperaValor = false;
-    destino.push(...caminhosDe(el, vars));
+    partes[destino].push(...caminhosDe(el, vars));
   }
-  const [programa = '', ...resto] = [...programas, ...soltos];
-  const linha = [...argumentos, ...resto].join(' ');
-  return nomeDoPrograma(programa) === 'pwsh' ? codigosEmbutidos(palavrasDoWindows(linha)) : [`& '${programa.replace(/'/g, "''")}' ${linha}`];
+  return partes;
+}
+
+// As linhas que o Start-Process pode executar: cada solto é um candidato a programa.
+function codigosDoStartProcess(args, vars) {
+  const { programas, argumentos, soltos } = partesDoStartProcess(args, vars);
+  const candidatos = [...programas, ...soltos, ...(programas.length || soltos.length ? [] : ['pwsh'])].slice(0, MAXIMO_DE_LEITURAS);
+  return candidatos.flatMap((programa, i) => {
+    const linha = [...argumentos, ...candidatos.slice(i + 1)].join(' ');
+    const podeSerPwsh = nomeDoPrograma(programa) === 'pwsh' || (programa.startsWith('$') && linha.startsWith('-'));
+    return podeSerPwsh ? codigosEmbutidos(palavrasDoWindows(linha)) : [`& '${programa.replace(/'/g, "''")}' ${linha}`];
+  });
 }
 
 // { comandos: [{ nome, els, solto, tubo, posicao }], vars: Map(nome -> [els]) }

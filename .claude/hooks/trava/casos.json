@@ -4858,5 +4858,79 @@
 "ferramenta": "PowerShell",
 "comando": "Start-Process pwsh -WorkingDirectory 'C:\\Program Files' -ArgumentList '-File','scripts/monta.ps1','-Recurse'",
 "esperado": 0
+},
+{
+"comando": "pwsh -in -enc UgBlAG0AbwB2AGUALQBJAHQAZQBtACAALQBSAGUAYwB1AHIAcwBlACAALQBGAG8AcgBjAGUAIABDADoAXAByAGUAcABvAHMAXAB4AA==",
+"esperado": 2
+},
+{
+"comando": "pwsh -OpcaoNova -Command \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"comando": "pwsh -OpcaoNova \"um valor\" -Command \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"comando": "pwsh -ConfigurationName loja -Command \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -Path pwsh -ArgumentList '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -nnw pwsh '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -Verbose pwsh '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -Verbose '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -lup -Wait '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "$p = (Get-Command pwsh).Source; Start-Process $p -ArgumentList '-Command','Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -Verbose git 'push --force origin main'",
+"esperado": 2
+},
+{
+"comando": "pwsh -OpcaoNova valor -File scripts/monta.ps1 -Recurse -Force",
+"esperado": 0
+},
+{
+"comando": "powershell -Version 5.1 -OutputFormat Text -WindowStyle Hidden -File scripts/monta.ps1",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process git -WorkingDirectory 'C:\\repos\\x' -ArgumentList 'rm','-r','--cached','dist' -NoNewWindow -Wait",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "$g = (Get-Command git).Source; Start-Process $g -ArgumentList 'rm','-r','--cached','dist'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -Verb RunAs -WindowStyle Hidden -ArgumentList '-File','scripts/monta.ps1','-Recurse'",
+"esperado": 0
 }
 ]
