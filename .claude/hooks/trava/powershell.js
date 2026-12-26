@@ -35,6 +35,10 @@ const EXECUTAVEL_RE = /\.(?:exe|msi|ps1|bat|cmd)$/i;
 const PS_CHAVES = ['recurse', 'force', 'confirm', 'whatif', 'verbose', 'debug', 'directory', 'file', 'hidden', 'name', 'raw', 'append', 'nonewline', 'passthru'];
 const PS_CAMINHOS = ['path', 'literalpath', 'pspath', 'lp', 'destination', 'outfile', 'filepath'];
 
+// Só o que vem antes do código. Depois de -Command, "-File" e "-e" já são texto do script.
+const OPCOES_DO_HOST_RE = /^(?:\s*-(?:(?:ex\w*|ep|w\w*|v\w*|in\w*|o\w*|ps\w*|conf\w*|cus\w*|set\w*)\s+\S+|(?:no\w*|[sm]ta|l\w*)(?=\s|$)))*\s*/i;
+const OPCOES_DO_START_RE = /^(?:\s*-(?:(?:verb|wi\w*|wo\w*|red\w*|cr\w*|env\w*)\s+\S+|(?:wait|pass\w*|non\w*|use\w*|loa\w*|f\w*|a\w*)(?=\s)))*\s*/i;
+
 // "powershell -Command '...'" dentro do Bash: quase todo PowerShell das sessões chega por aqui.
 const PS_NO_BASH_RE = new RegExp(
   String.raw`(?:^|[;&|({\n][ \t]*)${PREFIXO}(?:[^\s;&|"']*[\\/])?(?:powershell|pwsh)(?:\.exe)?(?=\s)((?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^;&|\n"'])*)`, 'gi');
@@ -57,7 +61,8 @@ function checaPowerShell(texto, cwd, checaTexto, nivel = 0) {
 function codigosInternos({ comandos, vars }) {
   return comandos.flatMap((comando) => {
     const linha = (comando.args || []).filter((e) => !e.grupo).flatMap((e) => caminhosDe(e, vars)).join(' ');
-    if (comando.nome === 'pwsh' || comando.nome === 'start-process') return codigosEmbutidos(linha, comando.nome === 'pwsh');
+    if (comando.nome === 'pwsh') return codigosEmbutidos(linha);
+    if (comando.nome === 'start-process') return codigosDoStartProcess(linha);
     if (comando.nome === 'invoke-expression') return [linha];
     return comando.nome === 'cmd' ? [linha.replace(/^\/{1,2}[ck]\s+/i, '')] : [];
   });
@@ -66,18 +71,24 @@ function codigosInternos({ comandos, vars }) {
 function checaPowerShellNoBash(comando, cwd, checaTexto) {
   for (const [, doBash] of comando.matchAll(PS_NO_BASH_RE)) {
     const linha = doBash.replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'/g, (_, duplas, simples) => simples ?? duplas.replace(/\\(["$`\\])/g, '$1'));
-    for (const codigo of codigosEmbutidos(linha, true)) checaPowerShell(codigo, cwd, checaTexto);
+    for (const codigo of codigosEmbutidos(linha)) checaPowerShell(codigo, cwd, checaTexto);
   }
 }
 
 // Código de dentro de "powershell -Command ..." ou "-EncodedCommand ...".
-function codigosEmbutidos(linha, soltoVale) {
-  const codificado = /(?:^|\s)-e(?:nc?\w*|c)?\s+([A-Za-z0-9+/=]{8,})/i.exec(linha)?.[1];
+function codigosEmbutidos(linha) {
+  const resto = linha.replace(OPCOES_DO_HOST_RE, '');
+  const codificado = /^-e(?:nc?\w*|c)?\s+([A-Za-z0-9+/=]{8,})/i.exec(resto)?.[1];
   if (codificado) return [Buffer.from(codificado, 'base64').toString('utf16le')];
-  if (/(?:^|\s)-f(?:ile)?\s/i.test(linha)) return [];
-  const depoisDeC = /(?:^|\s)-c(?:ommand)?\s+["']?([\s\S]*?)["']?\s*$/i.exec(linha)?.[1];
-  if (depoisDeC) return [depoisDeC];
-  return soltoVale ? [linha.replace(/^(?:\s*-\w+(?:\s+(?:Bypass|Unrestricted|RemoteSigned|Hidden|Text)\b)?)*/i, '')] : [];
+  if (/^-f(?:ile)?\s/i.test(resto)) return [];
+  return [resto.replace(/^-c\w*\s+/i, '').replace(/^["']|["']\s*$/g, '')];
+}
+
+// Start-Process recebe o programa separado dos argumentos: monta a linha que ele executaria.
+function codigosDoStartProcess(linha) {
+  const [, programa, resto] = /^([^-\s]\S*)?\s*([\s\S]*)$/.exec(linha.replace(OPCOES_DO_START_RE, ''));
+  const argumentos = resto.replace(OPCOES_DO_START_RE, '');
+  return !programa || nomeDoPrograma(programa) === 'pwsh' ? codigosEmbutidos(argumentos) : [`${programa} ${argumentos}`];
 }
 
 // { comandos: [{ nome, els, solto, tubo, posicao }], vars: Map(nome -> [els]) }
@@ -229,7 +240,7 @@ function caminhosDoComando(comando, vars, vistas = []) {
 
 const podeSumir = (caminho) => !caminho.includes('..') && (DESCARTAVEL.test(caminho) || /^\[(?:System\.)?IO\.Path\]::GetTempPath/i.test(caminho));
 
-function riscoDoScript({ comandos, vars }, nivel = 0) {
+function riscoDoScript({ comandos, vars }) {
   const baixou = comandos.filter((c) => PS_BAIXA.has(c.nome) || c.els.some((e) => PS_BAIXA_RE.test(e.v)));
   for (const comando of comandos) {
     const { chaves, caminhos } = parametros(comando);
@@ -237,7 +248,7 @@ function riscoDoScript({ comandos, vars }, nivel = 0) {
     const risco = PS_SISTEMA.get(comando.nome)
       || riscoDeRemocao(comando, chaves, alvos, vars)
       || riscoDeArquivo(comando, alvos, vars)
-      || riscoDeExecucao(comando, baixou, vars, nivel);
+      || riscoDeExecucao(comando, baixou, vars);
     if (risco) return `${risco}: ${[comando.nome, ...comando.els.slice(1).map((e) => e.v)].join(' ').slice(0, 160)}`;
   }
   return null;
@@ -295,14 +306,9 @@ function riscoDeArquivo(comando, alvos, vars) {
   return null;
 }
 
-function riscoDeExecucao(comando, baixou, vars, nivel) {
+function riscoDeExecucao(comando, baixou, vars) {
   const interpreta = comando.nome === 'invoke-expression' || /\[(?:system\.management\.automation\.)?scriptblock\]::create$/.test(comando.nome);
   if (interpreta && (baixou.length || comando.els.some((e) => /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|DownloadString)\b/i.test(e.v)))) return 'executa código baixado';
-  if (nivel < 3 && (comando.nome === 'pwsh' || comando.nome === 'start-process')) {
-    const linha = comando.args.filter((e) => !e.grupo).flatMap((e) => caminhosDe(e, vars)).join(' ');
-    const interno = codigosEmbutidos(linha, comando.nome === 'pwsh').map((c) => riscoDoScript(lePowerShell(c), nivel + 1)).find(Boolean);
-    if (interno) return interno;
-  }
   const arquivo = (p) => p.replace(/^.*[\\/]/, '').toLowerCase();
   const baixados = baixou.filter((b) => b !== comando).flatMap((b) => parametros(b).caminhos.flatMap((e) => caminhosDe(e, vars)))
     .filter((p) => !/^https?:/i.test(p) && EXECUTAVEL_RE.test(p)).map(arquivo);

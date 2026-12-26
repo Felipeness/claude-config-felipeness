@@ -4654,5 +4654,131 @@
 {
 "comando": "git switch -c 'fix/a b'; ls",
 "esperado": 2
+},
+{
+"comando": "powershell -NoProfile -Command \"Get-ChildItem C:\\repos\\x -File | Remove-Item -Recurse -Force\"",
+"esperado": 2
+},
+{
+"comando": "powershell -NoProfile -Command \"Get-ChildItem -Path C:\\repos\\x -Recurse -File | Remove-Item -Force\"",
+"esperado": 2
+},
+{
+"comando": "powershell \"Get-ChildItem C:\\repos\\x -File | Remove-Item -Recurse -Force\"",
+"esperado": 2
+},
+{
+"comando": "powershell -Command \"Select-String -e abcdefgh x.txt; Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"comando": "powershell -Command \"Get-Content a.txt -File | Out-Null; git push --force origin main\"",
+"esperado": 2
+},
+{
+"comando": "pwsh -nop -w hidden -ep bypass -c \"gci C:\\repos\\x -File | ri -Recurse -Force\"",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "powershell -Command \"Get-ChildItem C:\\repos\\x -File | Remove-Item -Recurse -Force\"",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "powershell -NoProfile \"Get-ChildItem -File C:\\repos\\x | Remove-Item -Recurse -Force\"",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "powershell -Command \"Select-String -e abcdefgh x.txt; Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process powershell -ArgumentList '-Command \"Get-ChildItem C:\\repos\\x -File | Remove-Item -Recurse -Force\"'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList '-NoProfile','-Command','gci C:\\repos\\x -File | Remove-Item -Recurse -Force'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh 'Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"comando": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/monta.ps1 -Recurse -Force",
+"esperado": 0
+},
+{
+"comando": "powershell -NoProfile -Command \"Get-ChildItem C:\\repos\\x -Recurse -File | Measure-Object\"",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process powershell -ArgumentList '-NoProfile','-File','scripts/monta.ps1','-Recurse'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/monta.ps1 -Command limpa",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process notepad 'C:\\repos\\x\\leia-me.txt'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process cmd '/c rmdir /s /q C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -Wait -FilePath cmd.exe -ArgumentList '/c','rmdir /s /q C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process git 'push --force origin main'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -ArgumentList '-Command Remove-Item -Recurse -Force C:\\repos\\x' -FilePath powershell",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process powershell -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand UgBlAG0AbwB2AGUALQBJAHQAZQBtACAALQBSAGUAYwB1AHIAcwBlACAALQBGAG8AcgBjAGUAIABDADoAXAByAGUAcABvAHMAXAB4AA==",
+"esperado": 2
+},
+{
+"comando": "powershell.exe -nop -enc UgBlAG0AbwB2AGUALQBJAHQAZQBtACAALQBSAGUAYwB1AHIAcwBlACAALQBGAG8AcgBjAGUAIABDADoAXAByAGUAcABvAHMAXAB4AA==",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process git 'push origin feat/x'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process chrome 'http://localhost:3000'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process cmd '/c dir /s C:\\repos\\x'",
+"esperado": 0
 }
 ]
