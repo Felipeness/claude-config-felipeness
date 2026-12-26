@@ -62,7 +62,7 @@ function semLink(usos, saidas, resposta) {
     .filter((uso) => /\bgh pr create\b/.test(uso.input?.command ?? ''))
     .flatMap((uso) => saidas.get(uso.id)?.match(URL_PR) ?? []);
   const faltando = [...new Set(criadas)].filter((url) => !resposta.includes(url));
-  return faltando.length > 0 && `ponha o link completo da PR na resposta: ${faltando.join(' ')}`;
+  return faltando.length > 0 && `escreva a resposta final inteira (o que mudou, a prova e o que falta), com o link completo da PR: ${faltando.join(' ')}`;
 }
 
 function semOlhar(usos, resposta) {

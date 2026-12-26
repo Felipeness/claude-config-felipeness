@@ -46,5 +46,10 @@ for (const [nome, entradas, resposta, codigo] of casos) {
   test(nome, () => assert.equal(cobrou(roda(entradas, resposta)), codigo === 2));
 }
 
+test('pede a resposta inteira, nao so o link', () => {
+  const { reason } = JSON.parse(roda([pedido, ...criaPr], 'O CI passou. Agora escrevo o resumo.').stdout);
+  assert.match(reason, /resposta final inteira/);
+  assert.ok(reason.includes(PR));
+});
 test('cobra uma vez so', () => assert.equal(roda([pedido, tela], 'Pronto.', { stop_hook_active: true }).stdout, ''));
 test('espera agente em segundo plano', () => assert.equal(roda([pedido, tela], 'Pronto.', { background_tasks: [{ type: 'subagent' }] }).stdout, ''));
