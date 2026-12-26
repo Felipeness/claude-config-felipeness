@@ -8,6 +8,25 @@
 
 ---
 
+## Guidelines, SDD ou so pedir
+
+O mesmo pedido, feito dos tres jeitos: nove pedidos diferentes, duas vezes cada. **O acerto quase empata, o preco nao.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/comparacao-escuro.svg">
+  <img src="docs/img/comparacao-claro.svg" width="480" alt="Testes escondidos que passaram: Só pedir 182 de 186, Guidelines 186 de 186, SDD 184 de 186. Custo por pedido: Só pedir US$ 0,42, Guidelines US$ 0,33, SDD US$ 1,04. Tempo por pedido: Só pedir 89 s, Guidelines 72 s, SDD 3 min 57. Linhas de plano para ler: Só pedir 0, Guidelines 2, SDD 339.">
+</picture>
+
+- **Guidelines**, a skill deste repositorio, foi a unica que passou em todos os testes escondidos, com o menor preco e o menor tempo.
+- **SDD** (Spec Kit) custou e demorou o triplo. Escreveu 339 linhas de plano por pedido, e na pratica ninguem le isso.
+- **So pedir** chega perto porque o `CLAUDE.md` daqui ja manda testar e abrir PR.
+
+Escreva o pedido do seu jeito, ou mande so a chave do card: a skill entra sozinha e vai ate a PR aberta.
+
+**[Os nove pedidos, as respostas inteiras e qual usar em cada caso](docs/guidelines-na-pratica.md)**
+
+---
+
 ## Novidades (Dezembro 2026)
 
 - **Fluxo `guidelines` refeito** — do pedido a PR aberta, sem spec antes do codigo, inclusive em tarefa pequena. O que decide se ele para e o estrago (reverter o commit conserta tudo?), nao o assunto. Medido contra o pedido puro, contra o fluxo com spec e contra o Spec Kit oficial: [docs/sdd-vs-guideline.md](docs/sdd-vs-guideline.md).
@@ -38,6 +57,7 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 
 ## Sumario
 
+- [Guidelines, SDD ou so pedir](#guidelines-sdd-ou-so-pedir)
 - [Novidades (Dezembro 2026)](#novidades-dezembro-2026)
 - [Novidades (Junho 2026)](#novidades-junho-2026)
 - [Estrutura](#estrutura)
@@ -359,7 +379,7 @@ Uma pergunta escolhe o caminho: **se eu errar, reverter o commit conserta tudo?*
 | Em blocos | Reverter conserta, mas a tarefa passa da conversa | Duas linhas e arquivo de estado | Card em dois repositorios |
 | Com ok | O estrago continua depois de reverter | O desenho numa mensagem, e espera | Juntar cadastro repetido, trocar o formato que o parceiro le |
 
-"Continua" numa conversa nova retoma do arquivo em `~/.claude/guidelines/`. Quando a spec ainda vale a pena, e os numeros da comparacao, estao em [docs/sdd-vs-guideline.md](docs/sdd-vs-guideline.md).
+"Continua" numa conversa nova retoma do arquivo em `~/.claude/guidelines/`. A comparacao com SDD, pedido por pedido, esta em [docs/guidelines-na-pratica.md](docs/guidelines-na-pratica.md).
 
 Os fluxos abaixo continuam valendo para quem prefere chamar cada skill na mao.
 

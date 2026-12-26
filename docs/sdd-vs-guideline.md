@@ -1,8 +1,8 @@
 # SDD ou guideline
 
-Para mudar código que já existe, o pedido e uma prova que roda fazem o trabalho da spec. Rodei os dois jeitos com dois pedidos, três vezes cada: a qualidade saiu igual, e a spec custou 3,3 vezes o preço e levou 2,5 vezes o tempo. Repeti com o Spec Kit oficial em nove pedidos: acerto quase igual, com o triplo do preço e do tempo.
+Para mudar código que já existe, o pedido e uma prova que roda fazem o trabalho da spec. Rodei os dois jeitos com dois pedidos, três vezes cada: a qualidade saiu igual, e a spec custou 3,3 vezes o preço e levou 2,5 vezes o tempo. Repeti com o Spec Kit oficial em nove pedidos: acerto quase igual, com o triplo do preço e do tempo. Os nove, com as respostas inteiras, estão em [guidelines-na-pratica.md](guidelines-na-pratica.md).
 
-A spec continua valendo em quatro casos, e eles estão mais abaixo.
+A spec continua valendo em três casos, e eles estão mais abaixo.
 
 | | SDD | Guideline |
 |---|---|---|
@@ -108,26 +108,14 @@ Aqui os três lados recebem o meu CLAUDE.md, que já manda commitar e abrir PR. 
 | Custo médio | US$ 0,42 | US$ 0,33 | US$ 1,04 |
 | Tempo médio | 89 s | 72 s | 3 min 57 |
 
-| Como eu pedi | Só pedir | Guidelines | SDD (Spec Kit) |
-|---|---|---|---|
-| card do Jira: "LOJA-142" e mais nada | 100%, 2 min 29 | 100%, 82 s | 100%, 4 min 38 |
-| tarefa avulsa: "cancelar pedido tem que devolver o estoque" | 100%, 78 s | 100%, 74 s | 100%, 5 min 42 |
-| sem saber a causa: "o estoque do sistema vive menor que o da prateleira e eu nao sei por que. descobre e arruma" | 100%, 1 min 52 | 100%, 84 s | 100%, 3 min 47 |
-| pedido solto: "quero sortear um brinde pra 3 clientes [...]" | 100%, 90 s | 100%, 80 s | 100%, 3 min 46 |
-| técnico: endpoint, tabela e regra de repetição já no pedido | 100%, 72 s | 100%, 66 s | 100%, 2 min 56 |
-| leigo: "quando a pessoa desiste da compra o produto [...] some da loja" | 100%, 84 s | 100%, 53 s | 100%, 3 min 32 |
-| com a causa errada: "a venda ta baixando o estoque em dobro, arruma" | 100%, 80 s | 96%, 58 s | 100%, 3 min 32 |
-| quase certo: aponta um arquivo só e a conta errada | 83%, 52 s | 100%, 58 s | 92%, 3 min 11 |
-| três coisas num pedido, uma delas pergunta | 100%, 86 s | 100%, 89 s | 100%, 4 min 27 |
-
-A porcentagem junta os testes escondidos e o que ele precisava avisar. Os 4% que faltam no pedido com a causa errada são um aviso: numa das duas vezes ele consertou o defeito certo e não disse que a causa contada não existia.
+Pedido por pedido, com o que ele respondeu em cada um: [guidelines-na-pratica.md](guidelines-na-pratica.md#pedido-por-pedido).
 
 O que dá para tirar disso:
 
 - **Com um CLAUDE.md que já manda entregar, a distância encolhe.** Sem a skill também saiu PR em todas. Diferença pequena entre as colunas pode ser sorte: são duas execuções de cada.
 - **A skill fez diferença quando o pedido aponta um lugar e o defeito mora em dois.** Sem ela, nas duas vezes a rotina que cancela pedido vencido continuou sem devolver o estoque.
 - **E quando o dado gravado já está errado.** Com ela, ele mostra quanto falta em cada produto e espera o ok. Sem ela e com o Spec Kit, a correção do dado foi junto na PR, sem ninguém pedir, nas duas vezes.
-- **O Spec Kit acerta quase igual, por três vezes o preço e o tempo.** Ele compensa quando alguém precisa aprovar o texto antes de existir código.
+- **O Spec Kit acerta quase igual, por três vezes o preço e o tempo.** E escreve 339 linhas de plano por pedido, que na prática ninguém lê.
 - **Só a chave do card basta.** Ele lê a descrição e os comentários, onde estava a regra que o título não dizia.
 
 O teste mudou a skill em dois pontos. No Opus, ela achava o mesmo defeito no arquivo vizinho e só avisava, em três de três; com a frase nova corrige, em três de três, num commit à parte. E parou uma vez porque a causa contada no pedido não existia; agora corrige o que explica o sintoma e diz que a ligação é hipótese. Foram 29 execuções desse pedido sem parar à toa.
@@ -173,12 +161,13 @@ E um alerta para os dois lados: no [FeatureArc](https://arxiv.org/abs/2610.37434
 
 ## Quando a spec ainda vale
 
-- **Mais de um time precisa fechar um contrato antes de existir código.** O documento é o acordo.
 - **Ninguém sabe ainda o que é o produto.** Aí escrever é pensar.
 - **Um programa inteiro do zero, de uma vez.** É onde a medição de fora dá vantagem para ela.
 - **Alguém de fora exige o papel:** auditoria, regulação, contrato.
 
 Para esses casos existem `constitution`, `planning`, `phase-gate` e `pre-implementation-audit`. A spec diz o que construir, e a execução continua em partes pequenas com prova.
+
+"Outra pessoa vai ler" não está na lista. Ninguém lê centenas de linhas de plano. Quem aprova recebe o desenho numa mensagem, e contrato entre times é o OpenAPI ou o schema, que o CI confere.
 
 ## O que não está provado
 
