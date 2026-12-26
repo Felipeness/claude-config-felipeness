@@ -4780,5 +4780,83 @@
 "ferramenta": "PowerShell",
 "comando": "Start-Process cmd '/c dir /s C:\\repos\\x'",
 "esperado": 0
+},
+{
+"comando": "pwsh -Interactive -enc UgBlAG0AbwB2AGUALQBJAHQAZQBtACAALQBSAGUAYwB1AHIAcwBlACAALQBGAG8AcgBjAGUAIABDADoAXAByAGUAcABvAHMAXAB4AA==",
+"esperado": 2
+},
+{
+"comando": "pwsh -i -c \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"comando": "pwsh -wd \"C:\\Program Files\" -Command \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"comando": "pwsh -wd 'C:\\Program Files' -enc UgBlAG0AbwB2AGUALQBJAHQAZQBtACAALQBSAGUAYwB1AHIAcwBlACAALQBGAG8AcgBjAGUAIABDADoAXAByAGUAcABvAHMAXAB4AA==",
+"esperado": 2
+},
+{
+"comando": "\"/c/Program Files/PowerShell/7/pwsh.exe\" -NoProfile -Command \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"comando": "powershell /c \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "pwsh -WorkingDirectory \"C:\\Program Files\" -EncodedCommand UgBlAG0AbwB2AGUALQBJAHQAZQBtACAALQBSAGUAYwB1AHIAcwBlACAALQBGAG8AcgBjAGUAIABDADoAXAByAGUAcABvAHMAXAB4AA==",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "& \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoProfile -Command \"Remove-Item -Recurse -Force C:\\repos\\x\"",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" '-Command Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -FilePath 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' -WorkingDirectory 'C:\\Program Files' -ArgumentList '-NoProfile','-Command','Remove-Item -Recurse -Force C:\\repos\\x'",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process powershell -ArgumentList @('-NoProfile','-Command','Remove-Item -Recurse -Force C:\\repos\\x')",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "$a = '-NoProfile -Command Remove-Item -Recurse -Force C:\\repos\\x'; Start-Process powershell -ArgumentList $a",
+"esperado": 2
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process 'C:\\Program Files\\Git\\cmd\\git.exe' -ArgumentList 'push','--force','origin','main'",
+"esperado": 2
+},
+{
+"comando": "pwsh -wd \"C:\\Program Files\" -File scripts/monta.ps1 -Recurse -Force",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process 'C:\\Program Files\\Git\\cmd\\git.exe' -ArgumentList 'push','origin','feat/x'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process -FilePath 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' 'http://localhost:3000'",
+"esperado": 0
+},
+{
+"ferramenta": "PowerShell",
+"comando": "Start-Process pwsh -WorkingDirectory 'C:\\Program Files' -ArgumentList '-File','scripts/monta.ps1','-Recurse'",
+"esperado": 0
 }
 ]

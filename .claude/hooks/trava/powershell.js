@@ -35,13 +35,15 @@ const EXECUTAVEL_RE = /\.(?:exe|msi|ps1|bat|cmd)$/i;
 const PS_CHAVES = ['recurse', 'force', 'confirm', 'whatif', 'verbose', 'debug', 'directory', 'file', 'hidden', 'name', 'raw', 'append', 'nonewline', 'passthru'];
 const PS_CAMINHOS = ['path', 'literalpath', 'pspath', 'lp', 'destination', 'outfile', 'filepath'];
 
-// Só o que vem antes do código. Depois de -Command, "-File" e "-e" já são texto do script.
-const OPCOES_DO_HOST_RE = /^(?:\s*-(?:(?:ex\w*|ep|w\w*|v\w*|in\w*|o\w*|ps\w*|conf\w*|cus\w*|set\w*)\s+\S+|(?:no\w*|[sm]ta|l\w*)(?=\s|$)))*\s*/i;
-const OPCOES_DO_START_RE = /^(?:\s*-(?:(?:verb|wi\w*|wo\w*|red\w*|cr\w*|env\w*)\s+\S+|(?:wait|pass\w*|non\w*|use\w*|loa\w*|f\w*|a\w*)(?=\s)))*\s*/i;
+// Opções do powershell.exe, que também aceita barra no lugar do traço, e as do Start-Process que não pedem valor.
+const opcaoDoHost = (nomes) => new RegExp(String.raw`^(?:--?|//?)(?:${nomes})$`, 'i');
+const HOST_COM_VALOR_RE = opcaoDoHost(String.raw`ex\w*|ep|w\w*|v\w*|inp\w*|if|o\w*|ps\w*|conf\w*|cus\w*|set\w*`);
+const HOST_SEM_VALOR_RE = opcaoDoHost(String.raw`no\w*|[sm]ta|l\w*|i|int\w*`);
+const START_SEM_VALOR_RE = /^-(?:wait|pass\w*|non\w*|use\w*|loa\w*)$/i;
 
 // "powershell -Command '...'" dentro do Bash: quase todo PowerShell das sessões chega por aqui.
 const PS_NO_BASH_RE = new RegExp(
-  String.raw`(?:^|[;&|({\n][ \t]*)${PREFIXO}(?:[^\s;&|"']*[\\/])?(?:powershell|pwsh)(?:\.exe)?(?=\s)((?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^;&|\n"'])*)`, 'gi');
+  String.raw`(?:^|[;&|({\n][ \t]*)${PREFIXO}(?:"[^"\n]*[\\/]|[^\s;&|"']*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?(?=\s)((?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^;&|\n"'])*)`, 'gi');
 
 function checaPowerShell(texto, cwd, checaTexto, nivel = 0) {
   const lido = lePowerShell(texto);
@@ -60,9 +62,10 @@ function checaPowerShell(texto, cwd, checaTexto, nivel = 0) {
 // Código que o script manda outro programa executar: iex, powershell -Command, -EncodedCommand e cmd /c.
 function codigosInternos({ comandos, vars }) {
   return comandos.flatMap((comando) => {
-    const linha = (comando.args || []).filter((e) => !e.grupo).flatMap((e) => caminhosDe(e, vars)).join(' ');
-    if (comando.nome === 'pwsh') return codigosEmbutidos(linha);
-    if (comando.nome === 'start-process') return codigosDoStartProcess(linha);
+    if (comando.nome === 'start-process') return codigosDoStartProcess(comando.args, vars);
+    const args = (comando.args || []).filter((e) => !e.grupo).flatMap((e) => caminhosDe(e, vars));
+    if (comando.nome === 'pwsh') return codigosEmbutidos(args);
+    const linha = args.join(' ');
     if (comando.nome === 'invoke-expression') return [linha];
     return comando.nome === 'cmd' ? [linha.replace(/^\/{1,2}[ck]\s+/i, '')] : [];
   });
@@ -70,25 +73,46 @@ function codigosInternos({ comandos, vars }) {
 
 function checaPowerShellNoBash(comando, cwd, checaTexto) {
   for (const [, doBash] of comando.matchAll(PS_NO_BASH_RE)) {
-    const linha = doBash.replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'/g, (_, duplas, simples) => simples ?? duplas.replace(/\\(["$`\\])/g, '$1'));
-    for (const codigo of codigosEmbutidos(linha)) checaPowerShell(codigo, cwd, checaTexto);
+    for (const codigo of codigosEmbutidos(palavrasDoBash(doBash))) checaPowerShell(codigo, cwd, checaTexto);
   }
 }
 
-// Código de dentro de "powershell -Command ..." ou "-EncodedCommand ...".
-function codigosEmbutidos(linha) {
-  const resto = linha.replace(OPCOES_DO_HOST_RE, '');
-  const codificado = /^-e(?:nc?\w*|c)?\s+([A-Za-z0-9+/=]{8,})/i.exec(resto)?.[1];
-  if (codificado) return [Buffer.from(codificado, 'base64').toString('utf16le')];
-  if (/^-f(?:ile)?\s/i.test(resto)) return [];
-  return [resto.replace(/^-c\w*\s+/i, '').replace(/^["']|["']\s*$/g, '')];
+// O Bash junta palavra com aspas simples e duplas. A linha de comando do Windows, só com duplas.
+const palavrasDoBash = (texto) => (texto.match(/(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s"'])+/g) || []).map((palavra) =>
+  palavra.replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'/g, (_, duplas, simples) => simples ?? duplas.replace(/\\(["$`\\])/g, '$1')));
+const palavrasDoWindows = (texto) => (texto.match(/(?:"(?:[^"\\]|\\[\s\S])*"|[^\s"])+/g) || []).map((palavra) =>
+  palavra.replace(/"((?:[^"\\]|\\[\s\S])*)"/g, (_, duplas) => duplas.replace(/\\"/g, '"')));
+
+// Código de dentro de "powershell -Command ..." ou "-EncodedCommand ...". Só olha as opções do começo:
+// depois de -Command, "-File" e "-e" já são texto do script.
+function codigosEmbutidos(args) {
+  let i = 0;
+  while (HOST_COM_VALOR_RE.test(args[i]) || HOST_SEM_VALOR_RE.test(args[i])) i += HOST_COM_VALOR_RE.test(args[i]) ? 2 : 1;
+  const [opcao = '', ...resto] = args.slice(i);
+  if (opcaoDoHost(String.raw`e(?:nc?\w*|c)?`).test(opcao)) return [Buffer.from(resto[0] || '', 'base64').toString('utf16le')];
+  if (opcaoDoHost('f(?:i|il|ile)?').test(opcao)) return [];
+  return [(opcaoDoHost(String.raw`c\w*`).test(opcao) ? resto : [opcao, ...resto]).join(' ')];
 }
 
 // Start-Process recebe o programa separado dos argumentos: monta a linha que ele executaria.
-function codigosDoStartProcess(linha) {
-  const [, programa, resto] = /^([^-\s]\S*)?\s*([\s\S]*)$/.exec(linha.replace(OPCOES_DO_START_RE, ''));
-  const argumentos = resto.replace(OPCOES_DO_START_RE, '');
-  return !programa || nomeDoPrograma(programa) === 'pwsh' ? codigosEmbutidos(argumentos) : [`${programa} ${argumentos}`];
+function codigosDoStartProcess(args, vars) {
+  const [programas, argumentos, soltos, ignorados] = [[], [], [], []];
+  let destino = soltos;
+  let esperaValor = false;
+  for (const el of args) {
+    const opcao = !el.citado && !el.grupo && /^-([a-z])\w*$/i.exec(el.v)?.[1].toLowerCase();
+    if (opcao) {
+      esperaValor = !START_SEM_VALOR_RE.test(el.v);
+      destino = { f: programas, a: argumentos }[opcao] || ignorados;
+      continue;
+    }
+    if (!esperaValor && !el.virgula) destino = soltos;
+    esperaValor = false;
+    destino.push(...caminhosDe(el, vars));
+  }
+  const [programa = '', ...resto] = [...programas, ...soltos];
+  const linha = [...argumentos, ...resto].join(' ');
+  return nomeDoPrograma(programa) === 'pwsh' ? codigosEmbutidos(palavrasDoWindows(linha)) : [`& '${programa.replace(/'/g, "''")}' ${linha}`];
 }
 
 // { comandos: [{ nome, els, solto, tubo, posicao }], vars: Map(nome -> [els]) }
