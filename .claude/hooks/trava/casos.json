@@ -3298,6 +3298,18 @@
 "esperado": 0
 },
 {
+"comando": "git branch\ngit status",
+"esperado": 0
+},
+{
+"comando": "git branch\necho oi",
+"esperado": 0
+},
+{
+"comando": "git branch \\\n  minha_branch",
+"esperado": 2
+},
+{
 "comando": "git tag -d v0",
 "esperado": 0
 },
