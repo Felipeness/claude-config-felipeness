@@ -3274,6 +3274,30 @@
 "esperado": 0
 },
 {
+"comando": "git branch minha_branch",
+"esperado": 2
+},
+{
+"comando": "git branch Fix_CI origin/main && ls",
+"esperado": 2
+},
+{
+"comando": "git branch feat/x",
+"esperado": 0
+},
+{
+"comando": "git branch feat/x origin/main",
+"esperado": 0
+},
+{
+"comando": "git branch && ls",
+"esperado": 0
+},
+{
+"comando": "git branch; ls",
+"esperado": 0
+},
+{
 "comando": "git tag -d v0",
 "esperado": 0
 },

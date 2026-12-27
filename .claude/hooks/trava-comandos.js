@@ -7,7 +7,7 @@ const { checaBash } = require('./trava/bash.js');
 const { checaPowerShell, checaPowerShellNoBash } = require('./trava/powershell.js');
 const { checaBranch, checaCommit } = require('./trava/git.js');
 const { checaMencao } = require('./trava/mencao.js');
-const { soComandos } = require('./trava/sintaxe.js');
+const { comoOShellLe, soComandos } = require('./trava/sintaxe.js');
 
 function checa(entrada) {
   const comando = entrada?.tool_input?.command;
@@ -22,7 +22,7 @@ function checa(entrada) {
   const shell = soComandos(texto);
   checaTexto(shell, texto);
   checaCommit(texto, shell, cwd);
-  checaBranch(shell);
+  checaBranch(comoOShellLe(shell));
 }
 
 // Devolve o motivo do bloqueio, ou null para liberar.

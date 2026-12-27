@@ -10,7 +10,7 @@ const TIPOS = TIPOS_DE_COMMIT.join('|');
 const COMMIT_RE = new RegExp(`^(${TIPOS})(\\([a-zA-Z0-9_./-]+\\))?!?: (.+)`);
 const BRANCH_RE = new RegExp(`^(${TIPOS_DE_BRANCH.join('|')})\\/([A-Z]+-\\d+-)?[a-z0-9-]+$`);
 const CHAMA_COMMIT_RE = new RegExp(INICIO + GIT + String.raw`commit\b`);
-const CRIA_BRANCH_RE = new RegExp(INICIO + GIT + String.raw`(?:checkout\s+-b|switch\s+(?:-c|--create))\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|)]+))`);
+const CRIA_BRANCH_RE = new RegExp(INICIO + GIT + String.raw`(?:checkout\s+-b|switch\s+(?:-c|--create)|branch(?!\s+(?:-|\d?[<>])))\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|)<>]+))`);
 const MAXIMO_DA_PRIMEIRA_LINHA = 72;
 
 function mensagemDoCommit(trecho) {
@@ -90,7 +90,7 @@ function sugereBranch(nome) {
 }
 
 function checaBranch(shell) {
-  if (!/\b(?:checkout|switch)\b/.test(shell)) return;
+  if (!/\b(?:checkout|switch|branch)\b/.test(shell)) return;
   const nome = shell.match(CRIA_BRANCH_RE)?.slice(1).find(Boolean);
   if (!nome || nome.startsWith('$') || BRANCHES_FIXAS.includes(nome) || BRANCH_RE.test(nome)) return;
   throw new Bloqueio(
