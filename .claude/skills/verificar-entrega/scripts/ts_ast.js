@@ -6,9 +6,11 @@
  *
  * argv: raizes onde procurar node_modules/typescript, em ordem de preferencia.
  * stdin: JSON [{chave, nome, fonte}]
- * stdout: JSON {chave: {funcoes: [{nome, ini, fim, params, nomes_params, nest}], lacos_io: [[laco, chamada]]}}
+ * stdout: JSON {chave: {funcoes: [{nome, ini, fim, params, nomes_params, nest, cog, acumula}], lacos_io: [[laco, chamada]]}}
  * Linhas em indice 0-based, `fim` exclusivo, para casar com o fatiamento do Python.
  */
+require('node:module').enableCompileCache?.() // o compilador e grande: relido do cache, abre em um terco do tempo
+
 // Aqui so se le sintaxe, entao a versao exata nao importa: vale a do projeto ou a global.
 function carregarTypescript(raizes) {
   for (const raiz of raizes) {
@@ -42,14 +44,10 @@ const ehFuncao = (n) =>
 const ehLacoSobreColecao = (n) =>
   ts.isForStatement(n) || ts.isForInStatement(n) || ts.isForOfStatement(n)
 
+const ehLaco = (n) => ehLacoSobreColecao(n) || ts.isWhileStatement(n) || ts.isDoStatement(n)
+
 // Ternario e `catch` nao entram: o primeiro nao e bloco e o segundo e irmao do `try`.
-const ehBloco = (n) =>
-  ts.isIfStatement(n) ||
-  ehLacoSobreColecao(n) ||
-  ts.isWhileStatement(n) ||
-  ts.isDoStatement(n) ||
-  ts.isSwitchStatement(n) ||
-  ts.isTryStatement(n)
+const ehBloco = (n) => ts.isIfStatement(n) || ehLaco(n) || ts.isSwitchStatement(n) || ts.isTryStatement(n)
 
 const ehElseIf = (n) => ts.isIfStatement(n) && ts.isIfStatement(n.parent) && n.parent.elseStatement === n
 
@@ -61,6 +59,84 @@ function profundidade(no, atual = 0) {
     maximo = Math.max(maximo, profundidade(filho, passo))
   })
   return maximo
+}
+
+const ehFuncaoComCorpo = (n) => ehFuncao(n) && n.body && ts.isBlock(n.body)
+
+const ehDesvio = (n) =>
+  ts.isIfStatement(n) ||
+  ehLaco(n) ||
+  ts.isSwitchStatement(n) ||
+  ts.isCatchClause(n) ||
+  ts.isConditionalExpression(n)
+
+const OPERADORES_LOGICOS = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken])
+const ehJsx = (n) => (ts.isParenthesizedExpression(n) ? ehJsx(n.expression) : ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n) || ts.isJsxFragment(n))
+
+// `a && b && c` custa 1: so conta quando o operador muda. `x && <Tela />` e mostrar ou nao, nao e condicao composta.
+function abreSequenciaLogica(n) {
+  if (!ts.isBinaryExpression(n) || !OPERADORES_LOGICOS.has(n.operatorToken.kind) || ehJsx(n.right)) return false
+  const pai = n.parent
+  return !(ts.isBinaryExpression(pai) && pai.operatorToken.kind === n.operatorToken.kind)
+}
+
+const foraDosParenteses = (n) => (ts.isParenthesizedExpression(n.parent) ? foraDosParenteses(n.parent) : n)
+
+// `else if`, ou `a ? x : b ? y : z`, que se le do mesmo jeito: a cadeia nao aninha.
+function continuaCadeia(n) {
+  if (!ts.isConditionalExpression(n)) return ehElseIf(n)
+  const elo = foraDosParenteses(n)
+  return ts.isConditionalExpression(elo.parent) && elo.parent.whenFalse === elo
+}
+
+function custo(n, nivel) {
+  if (abreSequenciaLogica(n)) return 1
+  if (!ehDesvio(n)) return 0
+  const temElse = ts.isIfStatement(n) && n.elseStatement && !ts.isIfStatement(n.elseStatement)
+  return (continuaCadeia(n) ? 1 : 1 + nivel) + (temElse ? 1 : 0)
+}
+
+// Complexidade cognitiva: desvio custa 1 mais o nivel em que esta. Funcao interna com corpo e medida em separado.
+function complexidade(no, nivel = 0) {
+  let total = 0
+  no.forEachChild((filho) => {
+    if (ehFuncaoComCorpo(filho)) return
+    const dentro = ehDesvio(filho) && !continuaCadeia(filho) ? nivel + 1 : nivel
+    total += custo(filho, nivel) + complexidade(filho, dentro)
+  })
+  return total
+}
+
+const ehLet = (n) => ts.isVariableDeclarationList(n) && Boolean(n.flags & ts.NodeFlags.Let) && !ehLaco(n.parent)
+
+const ehAtribuicao = ({ kind }) => kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment
+
+function nomeReatribuido(n) {
+  const alvo = ts.isBinaryExpression(n) && ehAtribuicao(n.operatorToken) ? n.left
+    : ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n) ? n.operand : undefined
+  return alvo && ts.isIdentifier(alvo) ? alvo.text : undefined
+}
+
+// Sem entrar em funcao interna: algum no de dentro passa no teste?
+const contem = (no, teste) => Boolean(no.forEachChild((filho) => !ehFuncaoComCorpo(filho) && (teste(filho) || contem(filho, teste))))
+
+function letsDe(no) {
+  const nomes = new Set()
+  contem(no, (n) => {
+    if (ehLet(n)) n.declarations.forEach((d) => ts.isIdentifier(d.name) && nomes.add(d.name.text))
+  })
+  return nomes
+}
+
+// `let` de fora trocado dentro de um laco sobre colecao: e o que find, filter e reduce fazem sem `let`.
+// Laco com `await` fica de fora: pagina de API e fila pedem uma volta depois da outra.
+function acumulaEmLaco(funcao) {
+  const lets = letsDe(funcao.body)
+  return lets.size > 0 && contem(funcao, (laco) => {
+    if (!ehLacoSobreColecao(laco) || contem(laco, ts.isAwaitExpression)) return false
+    const daVolta = letsDe(laco)
+    return contem(laco, (n) => lets.has(nomeReatribuido(n)) && !daVolta.has(nomeReatribuido(n)))
+  })
 }
 
 function nomeDe(n) {
@@ -100,10 +176,12 @@ function analisar({ nome, fonte }) {
     params: no.parameters.length,
     nomes_params: no.parameters.map((p) => p.name).filter(ts.isIdentifier).map((n) => n.text),
     nest: profundidade(no),
+    cog: complexidade(no),
+    acumula: acumulaEmLaco(no),
   })
   const visita = (no) => {
     // Arrow de uma expressao so (`x => x * 2`) nao e funcao que vale medir.
-    if (ehFuncao(no) && no.body && ts.isBlock(no.body)) funcoes.push(descreve(no))
+    if (ehFuncaoComCorpo(no)) funcoes.push(descreve(no))
     const chamada = ehLacoSobreColecao(no) ? ioAguardado(no.statement) : undefined
     if (chamada) lacosIo.push([linhaDe(no.getStart(arquivo)), linhaDe(chamada.getStart(arquivo))])
     no.forEachChild(visita)

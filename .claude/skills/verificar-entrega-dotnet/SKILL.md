@@ -94,8 +94,8 @@ Limites: é busca por texto, sem tipo. Key Vault ainda não é lido.
 
 ## DESENHO
 
-O `desenho.py` compartilhado mede forma (função acima de 20 linhas, aninhamento de bloco de
-controle ≥ 3, mais de 3 parâmetros) e duplicação entre arquivos. O `desenho_dotnet.py`
+O `desenho.py` compartilhado mede forma (complexidade acima de 15, função acima de 40 linhas,
+aninhamento de bloco de controle ≥ 3, mais de 3 parâmetros) e duplicação entre arquivos. O `desenho_dotnet.py`
 traz as regras de C#, sempre só em linha que o diff adicionou:
 
 | Regra | Nível | Por quê |
@@ -131,7 +131,7 @@ dependências ali é o normal.
 
 ## Hook depois de editar
 
-`~/.claude/hooks/csharp-after-edit.js` (PostToolUse em Edit/Write) roda as regras de
+`~/.claude/hooks/csharp-after-edit.js` (PostToolUse em Edit, Write e Bash) roda as regras de
 desenho acima no `.cs` que acabou de ser salvo, e a config órfã quando a edição toca
 `*Settings.cs`/`*Options.cs`/`appsettings*.json` ou apaga código. O achado volta como
 contexto na mesma rodada, sem esperar o gate. Só aparece chave órfã que o trecho editado

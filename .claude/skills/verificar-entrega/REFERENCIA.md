@@ -16,15 +16,16 @@ Antes de instalar qualquer mudança:
 python ~/.claude/skills/verificar-entrega/scripts/test_check.py
 ```
 
-São 200 casos, cada um num repositório de verdade em pasta temporária, em cerca de um minuto. Passe um filtro para rodar só um bloco: `test_check.py check.py "SOBRAS "`. **Toda regra nova entra com um caso que acusa e um que cala.**
+São mais de 200 casos, cada um num repositório de verdade em pasta temporária, em cerca de um minuto. Passe um filtro para rodar só um bloco: `test_check.py check.py "SOBRAS "`. **Toda regra nova entra com um caso que acusa e um que cala.**
 
 ## O bloco DESENHO
 
 Mora no `scripts/desenho.py`. Só olha o diff, não o legado.
 
-Tamanho, aninhamento e número de parâmetros são medidos também na base: só vira aviso o que
-este diff criou ou piorou. Função que já passava de 40 linhas só volta a aviso se crescer 10
-ou mais.
+Complexidade, tamanho, aninhamento e número de parâmetros são medidos também na base: só vira
+achado o que este diff criou ou piorou. Função que já passava de 40 linhas só volta a aviso se
+crescer 10 ou mais. O par da função é a de mesmo nome; sem ela, a que tem metade das linhas
+iguais. Código que só mudou de arquivo não conta como novo.
 
 ### Como ele lê o código: linguagem primeiro, parser depois
 
@@ -66,7 +67,22 @@ aninhamento. Medindo um arquivo de políticas de acesso de um projeto real:
 O 34 era artefato. O número real de funções com aninhamento de controle de fluxo ≥ 3 é 7.
 Qualquer relatório que tenha usado o primeiro número está errado nesse ponto.
 
-**Forma.** Função acima de 20 linhas, aninhamento ≥ 3, mais de 3 parâmetros. Vale para toda linguagem.
+**Forma.** Vale para toda linguagem. Função acima de 40 linhas, aninhamento ≥ 3 e mais de 3 parâmetros são aviso.
+Complexidade cognitiva acima de 15 reprova, se a função nasceu assim ou subiu mais de 2 pontos neste diff: cabe
+uma guarda a mais, não um ramo novo. Cada `if`, laço, `catch` e ternário soma 1 mais o nível em que está; `else if`
+e ternário em cadeia somam 1. É exata em TypeScript, JavaScript e Python, e aproximada pelas chaves nas outras.
+
+**Busca que virou laço.** Só em TypeScript e JavaScript. Função que já existia e passou a acumular num `let` dentro de
+um `for` reprova: `find`, `filter`, `some` e `reduce` dizem o mesmo sem estado. Laço com `await` e `while` ficam de
+fora. Nasceu de uma troca de `findLast` por laço, feita porque o `lib` do tsconfig era antigo. O conserto era o `lib`.
+
+Nessas duas, a saída é escrever o motivo na função, num comentário `shortcut:`. A reprovação vira aviso.
+
+**A mesma régua a cada edição.** O hook `~/.claude/hooks/piora-do-codigo.js` chama `check.py --edicao` depois de todo
+Edit, Write e comando de shell que mudou código, mesmo o que terminou em erro, e compara cada função com ela mesma antes
+da edição. O que reprovaria a PR volta na hora, e o que continuar pior segura o fim do turno, uma vez. Ficam só para o
+gate: edição pelo PowerShell, que não traz o diff; o que chega por `git pull`, `merge`, `rebase` ou `stash pop`, que pode
+ser código de outra pessoa; e mais de 30 arquivos de uma vez.
 
 **C#, Go e Rust.** As regras próprias ficam em `verificar-entrega-<dotnet|go|rust>/scripts/desenho_<nome>.py`, e o
 porquê de cada uma no `SKILL.md` da mesma pasta. O `regras.py` carrega e aplica só em linha nova; sem a pasta, a

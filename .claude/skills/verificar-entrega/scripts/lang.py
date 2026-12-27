@@ -208,8 +208,8 @@ def funcoes_python(src):
     # If de cima: e irmao, nao um nivel a mais.
     blocos = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Match)
 
-    def eh_elif(pai, filho):
-        return isinstance(pai, ast.If) and isinstance(filho, ast.If) and pai.orelse == [filho]
+    def eh_elif(pai, filho):  # e o ternario em cadeia, `1 if a else 2 if b else 3`, que se le do mesmo jeito
+        return isinstance(pai, (ast.If, ast.IfExp)) and type(pai) is type(filho) and pai.orelse in (filho, [filho])
 
     def profundidade(no, atual=0):
         maximo = atual
@@ -219,6 +219,27 @@ def funcoes_python(src):
             passo = atual + 1 if isinstance(filho, blocos) and not eh_elif(no, filho) else atual
             maximo = max(maximo, profundidade(filho, passo))
         return maximo
+
+    desvios = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.Match, ast.IfExp)
+
+    def custo(pai, no, nivel):
+        if isinstance(no, ast.BoolOp):
+            return 1
+        if not isinstance(no, desvios):
+            return 0
+        senao = [] if isinstance(no, ast.IfExp) else getattr(no, "orelse", [])
+        return (1 if eh_elif(pai, no) else 1 + nivel) + (1 if senao and not eh_elif(no, senao[0]) else 0)
+
+    def complexidade(no, nivel=0):
+        """Complexidade cognitiva: desvio custa 1 mais o nivel em que esta; `elif`, `else` e cada
+        sequencia de and/or, 1."""
+        total = 0
+        for filho in ast.iter_child_nodes(no):
+            if isinstance(filho, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            dentro = nivel + 1 if isinstance(filho, desvios) and not eh_elif(no, filho) else nivel
+            total += custo(no, filho, nivel) + complexidade(filho, dentro)
+        return total
 
     def contagem_params(no):
         """So os que o chamador passa por posicao: keyword-only ja vem nomeado na
@@ -246,6 +267,7 @@ def funcoes_python(src):
             "params": contagem_params(no),
             "nomes_params": nomes,
             "nest": profundidade(no),
+            "cog": complexidade(no),
         })
     return out
 
@@ -365,17 +387,38 @@ def abre_bloco_de_controle(corpo, chave, ling):
     return False
 
 
-def aninhamento_por_chaves(corpo, ling):
-    """Profundidade de blocos de controle, nao de indentacao: SQL quebrado em linhas,
-    objeto literal e JSX indentam sem decidir nada."""
-    pilha, maximo = [], 0
-    for m in re.finditer(r"[{}]", corpo):
-        if m.group(0) == "{":
+# Fora do `rust`, `match` e nome de variavel. O `if` de Rust seguido de `=>` e guarda de braco do match.
+DESVIO = {
+    "go": r"if|for|switch|select",
+    "rust": r"if\b(?![^{;\n]*=>)|for|while|loop|match",
+    "resto": r"if|for|foreach|while|switch|catch",
+}
+SINAIS = {ling: re.compile(r"(?<![\w$.>])(?P<senao>else\s+if|elseif|else)\b|(?<![\w$.>])(?P<desvio>" + palavras + r")\b|&&|\|\||[{};]")
+          for ling, palavras in DESVIO.items()}
+
+
+def forma_por_chaves(corpo, ling):
+    """(aninhamento, complexidade cognitiva) por blocos de controle, nao por indentacao: SQL quebrado
+    em linhas, objeto literal e JSX indentam sem decidir nada. O ternario fica fora da conta, porque no
+    texto ele se confunde com o `?` de tipo."""
+    pilha, maximo, custo, operador = [], 0, 0, ""
+    for m in SINAIS.get(ling, SINAIS["resto"]).finditer(corpo):
+        sinal = m.group(0)
+        if sinal in ("&&", "||"):
+            custo += sinal != operador  # `a && b && c` custa 1
+            operador = sinal
+            continue
+        operador = ""
+        if sinal == "{":
             pilha.append(abre_bloco_de_controle(corpo, m.start(), ling))
             maximo = max(maximo, sum(pilha))
-        elif pilha:
-            pilha.pop()
-    return maximo
+        elif sinal == "}":
+            pilha = pilha[:-1]
+        elif m["senao"]:
+            custo += 1
+        elif m["desvio"]:
+            custo += 1 + sum(pilha)
+    return maximo, custo
 
 
 def nomes_dos_params(assinatura, ling):
@@ -415,10 +458,10 @@ def funcoes_por_chaves(src_mascarado, ling):
             if not fim:
                 continue
             partes, nomes = nomes_dos_params(src_mascarado[m.end():fim_params - 1], ling)
+            nest, cog = forma_por_chaves(src_mascarado[inicio_corpo + 1:fim - 1], ling)
             out.append({"nome": m.group(1), "ini": src_mascarado.count("\n", 0, m.start(1)),
                         "fim": src_mascarado.count("\n", 0, fim) + 1, "params": len(partes),
-                        "nomes_params": nomes,
-                        "nest": aninhamento_por_chaves(src_mascarado[inicio_corpo + 1:fim - 1], ling)})
+                        "nomes_params": nomes, "nest": nest, "cog": cog})
     return sorted(out, key=lambda f: f["ini"])
 
 

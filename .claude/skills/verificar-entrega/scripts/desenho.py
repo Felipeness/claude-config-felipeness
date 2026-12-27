@@ -22,6 +22,8 @@ LIMITE_LINHAS = 40       # a meta ao escrever e 20; o gate so para no dobro
 CRESCIMENTO_LINHAS = 10  # funcao que ja era grande so volta a aviso se crescer isto
 LIMITE_NEST = 2
 LIMITE_PARAMS = 3
+LIMITE_COMPLEXIDADE = 15  # cognitiva; acima disso ninguem entende a funcao numa leitura
+FOLGA_COMPLEXIDADE = 2    # funcao que ja estava no limite pode ganhar uma guarda, nao um ramo novo
 
 FAIL, WARN = [], []
 
@@ -86,6 +88,8 @@ def normaliza(conteudo):
 
 def fontes_na_base(base, paths):
     """{path: fonte} de como cada arquivo era na base, com um `cat-file --batch` so."""
+    if not paths:
+        return {}
     pedido = "\n".join(f"{base}:./{path}" for path in paths).encode("utf-8")
     saida, fontes, pos = saida_git(["cat-file", "--batch"], pedido) or b"", {}, 0
     for path in paths:
@@ -118,41 +122,72 @@ def linhas_proprias(func, funcs, ML):
     return len(proprias)
 
 
-def medidas_na_base(analise_base):
-    """{nome: maiores medidas} das funcoes como eram antes do diff. Homonimas ficam com o
-    maior valor, para o erro ser calar e nao acusar."""
-    if analise_base is None:
-        return {}
-    ML = analise_base["mascarado"].split("\n")
-    funcs, antes = analise_base["funcoes"], {}
-    for f in funcs:
-        medidas = (linhas_proprias(f, funcs, ML), f["nest"], f["params"])
-        antes[f["nome"]] = tuple(map(max, medidas, antes.get(f["nome"], (0, 0, 0))))
-    return antes
+def medidas(analise):
+    """As funcoes de uma analise, com o tamanho e o texto que permitem comparar duas versoes."""
+    ML, funcs = analise["mascarado"].split("\n"), analise["funcoes"]
+    codigo = [{i for i in range(f["ini"], f["fim"]) if re.search(r"\w", ML[i])} for f in funcs]
+    return [{**f, "linhas": linhas_proprias(f, funcs, ML), "codigo": linhas, "texto": {ML[i].strip() for i in linhas}}
+            for f, linhas in zip(funcs, codigo)]
 
 
-def eixo_forma(path, ML, funcs, indices, analise_base):
+def versao_antiga(f, antigas):
+    """A funcao como era antes: a de mesmo nome ou, se ela e anonima, foi renomeada ou saiu de outra, a mais
+    parecida entre as que ja tinham metade das linhas dela."""
+    homonimas = [a for a in antigas if a["nome"] == f["nome"] != "(anonima)"]
+    parentes = homonimas or [a for a in antigas if 2 * len(a["texto"] & f["texto"]) >= len(f["texto"])]
+    return max(parentes, key=lambda a: len(a["texto"] & f["texto"]) / len(a["texto"] | f["texto"]), default=None)
+
+
+def veio_de_outro_arquivo(f, path, L, base):
+    """As tres linhas mais longas dela ja viviam juntas noutro arquivo: foi mudanca de lugar."""
+    longas = sorted((L[i].strip() for i in f["codigo"]), key=len)[-3:]
+    padroes = [parte for linha in longas for parte in ("-e", linha)]
+    return saida_git(["grep", "-qF", "--all-match", *padroes, base, "--", ":/*" + os.path.splitext(path)[1]]) is not None
+
+
+def piora_que_reprova(f, antiga):
+    """O que torna a funcao mais dificil de ler do que era. `antiga` None = nasceu neste diff."""
+    antes = antiga["cog"] if antiga else 0
+    if f["cog"] > max(LIMITE_COMPLEXIDADE, antes + FOLGA_COMPLEXIDADE):
+        era = f", era {antes}" if antes else ""
+        yield f"funcao com complexidade {f['cog']}{era} (limite {LIMITE_COMPLEXIDADE}: extraia funcao, use guard clause ou mapa)"
+    if antiga and f.get("acumula") and not antiga["acumula"]:
+        yield ("virou laco com let (volte para find, filter, some ou reduce; se o TypeScript recusou o metodo, "
+               "suba o `lib` do tsconfig)")
+
+
+def eixo_piora(path, L, base, f, antiga):
+    """Reprova, a nao ser que o motivo esteja escrito na funcao ou na linha de cima, num comentario `shortcut:`."""
+    pioras = list(piora_que_reprova(f, antiga))
+    if not pioras or (not antiga and veio_de_outro_arquivo(f, path, L, base)):
+        return
+    justificada = any("shortcut:" in linha for linha in L[max(0, f["ini"] - 1):f["fim"]])
+    for piora in pioras:
+        (atencao if justificada else falhou)(piora, f"{path}:{f['ini']+1} {f['nome']}")
+
+
+def eixo_forma(path, L, base, funcs, indices, antigas):
     """So acusa o que ESTE diff criou ou piorou. Medido em 30 PRs mescladas: dois
     tercos dos avisos eram de funcao que a entrega nem tocou."""
-    antes = medidas_na_base(analise_base)
     for f in funcs:
-        tocadas = sum(1 for i in range(f["ini"], f["fim"]) if i in indices)
+        tocadas = len(f["codigo"] & indices)
         if not tocadas:
             continue
-        # Callback anonimo nao tem com quem comparar: so conta se nasceu aqui.
-        if f["nome"] == "(anonima)" and tocadas < 0.8 * (f["fim"] - f["ini"]):
+        antiga = versao_antiga(f, antigas)
+        # Boa parte dela ja existia e nada na base se parece: sem com quem comparar, nao acusa.
+        if not antiga and tocadas < 0.8 * len(f["codigo"]):
             continue
-        linhas_antes, nest_antes, params_antes = antes.get(f["nome"], (0, 0, 0))
-        n = linhas_proprias(f, funcs, ML)
+        eixo_piora(path, L, base, f, antiga)
+        antes = antiga or {"linhas": 0, "nest": 0, "params": 0}
         ref = f"{path}:{f['ini']+1} {f['nome']}"
-        era = f", era {linhas_antes}" if linhas_antes else ""
-        teto = LIMITE_LINHAS if linhas_antes <= LIMITE_LINHAS else linhas_antes + CRESCIMENTO_LINHAS - 1
-        if n > teto:
-            atencao(f"funcao com {n} linhas{era} (o gate avisa acima de {LIMITE_LINHAS})", ref)
-        if f["nest"] > max(LIMITE_NEST, nest_antes):
+        era = f", era {antes['linhas']}" if antes["linhas"] else ""
+        teto = LIMITE_LINHAS if antes["linhas"] <= LIMITE_LINHAS else antes["linhas"] + CRESCIMENTO_LINHAS - 1
+        if f["linhas"] > teto:
+            atencao(f"funcao com {f['linhas']} linhas{era} (o gate avisa acima de {LIMITE_LINHAS})", ref)
+        if f["nest"] > max(LIMITE_NEST, antes["nest"]):
             atencao(f"aninhamento {f['nest']} (limite {LIMITE_NEST}, extraia funcao)", ref)
         # Construtor com injecao de dependencia (Angular, Nest) nao tem como virar objeto.
-        if f["nome"] != "constructor" and f["params"] > max(LIMITE_PARAMS, params_antes):
+        if f["nome"] != "constructor" and f["params"] > max(LIMITE_PARAMS, antes["params"]):
             atencao(f"{f['params']} parametros (limite {LIMITE_PARAMS}, use objeto)", ref)
 
 
@@ -600,7 +635,7 @@ def ler(path):
         return normaliza(arquivo.read())
 
 
-def verificar_arquivo(path, fonte, indices, analise, analise_base):
+def verificar_arquivo(path, fonte, indices, analise, analise_base, base):
     ling, funcs = analise["ling"], analise["funcoes"]
     L, ML = fonte.split("\n"), analise["mascarado"].split("\n")
     # Linha cujo conteudo sumiu na mascara era so comentario ou literal.
@@ -609,7 +644,7 @@ def verificar_arquivo(path, fonte, indices, analise, analise_base):
     codigo = {i for i, m in enumerate(ML) if m.strip()}
     indices = codigo if indices is None else codigo & indices
 
-    eixo_forma(path, ML, funcs, indices, analise_base)
+    eixo_forma(path, L, base, medidas(analise), indices, medidas(analise_base) if analise_base else [])
     eixo_io_em_laco(path, analise["lacos_io"], indices)
     if ling in regras.MODULOS:
         for nivel, mensagem, local in regras.aplica(regras.regras_de(ling), path, fonte, analise, indices):
@@ -631,13 +666,14 @@ def verificar_arquivo(path, fonte, indices, analise, analise_base):
     padroes_conhecidos(path, L, codigo, indices)
 
 
-def verificar(linhas, base):
+def verificar(linhas, base, antes=None):
     """Achados de desenho em [(nivel, mensagem, local)] e a contagem de parser usado.
-    `linhas` = {path: indices (base 0) das linhas novas, ou None para o arquivo todo}."""
+    `linhas` = {path: indices (base 0) das linhas novas, ou None para o arquivo todo}.
+    `antes` = {path: fonte} para comparar com outra versao que nao a da base."""
     FAIL.clear()
     WARN.clear()
     fontes = {path: ler(path) for path in linhas}
-    na_base = fontes_na_base(base, list(linhas))
+    na_base = fontes_na_base(base, list(linhas)) if antes is None else {p: normaliza(f.encode()) for p, f in antes.items() if p in linhas}
     analises = lang.analisar_lote(
         [("agora:" + path, path, fonte) for path, fonte in fontes.items()]
         + [("base:" + path, path, fonte) for path, fonte in na_base.items()])
@@ -647,8 +683,9 @@ def verificar(linhas, base):
         if analise["ling"] in ("desconhecida", "html"):
             continue
         motores[f"{analise['ling']}/{analise['motor']}"] += 1
-        verificar_arquivo(path, fonte, linhas[path], analise, analises.get("base:" + path))
-    duplicacao_entre_arquivos(list(linhas), base)
+        verificar_arquivo(path, fonte, linhas[path], analise, analises.get("base:" + path), base)
+    if antes is None:  # numa edicao so nao ha par de arquivos para comparar
+        duplicacao_entre_arquivos(list(linhas), base)
     return ([("FALHOU", *achado) for achado in FAIL]
             + [("ATENCAO", *achado) for achado in WARN]), motores
 

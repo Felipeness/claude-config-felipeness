@@ -39,6 +39,32 @@ def teste_rs(miolo):
 ASSERT_RS = "    fn soma() {\n        assert_eq!(super::soma(), 1);\n    }\n"
 
 
+def decide(nome, desvios, extra=""):
+    """Funcao de TS com `desvios` ifs em fila, um ponto de complexidade cada, e `extra` no fim."""
+    ifs = "".join(f"  if (caso === {n}) return envia({n})\n" for n in range(desvios))
+    return f"export function {nome}(caso: number) {{\n{ifs}{extra}  return 0\n}}\n"
+
+
+def rota(caminho, desvios):
+    """Handler de rota sem nome, como o Hono e o Express pedem."""
+    ifs = "".join(f"    if (c.id === {n}) return c.json({n})\n" for n in range(desvios))
+    return f"  app.post('{caminho}', async (c) => {{\n{ifs}    return c.json(0)\n  }})\n"
+
+
+GUARDA = "  if (!caso) return 0\n"
+RAMO = "  if (caso > 50) {\n    if (caso > 90) return envia(9)\n  }\n"
+ATALHO = "  // shortcut: tabela do convenio, dividir quando entrar o terceiro banco\n"
+BUSCA = "export const ultima = (ms: M[]) => {\n  const achada = ms.findLast((m) => m.lida)\n  return achada?.id\n}\n"
+LACO = """export const ultima = (ms: M[]) => {
+  let achada: string | undefined
+  for (const m of [...ms].reverse()) {
+    if (m.lida) achada ??= m.id
+  }
+  return achada
+}
+"""
+
+
 @dataclass
 class Caso:
     nome: str
@@ -291,6 +317,28 @@ CASOS = {
         Caso("Rust: lifetime nao abre literal", {"src/a.rs": "pub fn f<'a>(x: &'a str) -> &'a str {\n    static mut A: u8 = 0;\n    x\n}\n"}, "static mut", base=RUST),
         Caso("Rust: funcao longa com generico aninhado", {"src/a.rs": "pub fn f<T: Into<Option<u8>>>(a: T) -> impl Iterator<Item = u8> {\n" + "    g();\n" * 45 + "}\n"}, "linhas", base=RUST),
         Caso("Rust: self nao conta como parametro", {"src/a.rs": "impl A {\n    pub fn f(&self, a: u8, b: u8, c: u8) {\n        g();\n    }\n}\n"}, "param", False, base=RUST),
+        Caso("funcao nova passa do limite de complexidade", {"src/a.ts": decide("taxa", 16)}, "FALHOU.*complexidade 16", base=N22, saida=1),
+        Caso("funcao nova no limite de complexidade", {"src/a.ts": decide("taxa", 15)}, "complexidade", False, base=N22),
+        Caso("funcao ja complexa ganha um ramo", {"src/a.ts": decide("taxa", 20, RAMO)}, "FALHOU.*complexidade 23, era 20", base={**N22, "src/a.ts": decide("taxa", 20)}),
+        Caso("funcao ja complexa ganha so uma guarda", {"src/a.ts": decide("taxa", 20, GUARDA)}, "complexidade", False, base={**N22, "src/a.ts": decide("taxa", 20)}),
+        Caso("funcao complexa que o diff nao toca", {"src/a.ts": decide("taxa", 20) + "export const versao = 2\n"}, "complexidade", False, base={**N22, "src/a.ts": decide("taxa", 20)}),
+        Caso("motivo escrito no codigo vira aviso", {"src/a.ts": decide("taxa", 16, ATALHO)}, "FALHOU.*complexidade", False, base=N22, diz="ATENCAO.*complexidade 16"),
+        Caso("ramo aninhado custa mais que ramo em fila", {"src/a.ts": decide("taxa", 10, RAMO * 2)}, "FALHOU.*complexidade 16", base=N22),
+        Caso("mostrar ou nao no React nao e condicao composta", {"src/a.tsx": "export function Tela(p: P) {\n  return <div>" + "{p.a && <A />}" * 20 + "</div>\n}\n"}, "complexidade", False, base=N22),
+        Caso("ternario em cadeia se le como else if", {"src/a.tsx": "export function Tela(p: P) {\n  return " + "".join(f"p.e === {n} ? <A{n} /> : (" for n in range(15)) + "null" + ")" * 15 + "\n}\n"}, "complexidade", False, base=N22),
+        Caso("ternario dentro de ternario custa mais", {"src/a.tsx": "export function Tela(p: P) {\n  return " + "".join(f"p.e === {n} ? (" for n in range(6)) + "<A />" + ") : null" * 6 + "\n}\n"}, "FALHOU.*complexidade 21", base=N22),
+        Caso("funcao no limite ganha so uma guarda", {"src/a.ts": decide("taxa", 15, GUARDA)}, "complexidade", False, base={**N22, "src/a.ts": decide("taxa", 15)}),
+        Caso("rota sem nome se compara com ela mesma", {"src/a.ts": "export function rotas(app: App) {\n" + rota("/a", 24) + rota("/b", 30) + "}\n"}, "FALHOU.*complexidade 24, era 20",
+             base={**N22, "src/a.ts": "export function rotas(app: App) {\n" + rota("/a", 20) + rota("/b", 30) + "}\n"}),
+        Caso("busca que virou laco com let", {"src/a.ts": LACO}, "FALHOU.*laco com let", base={**N22, "src/a.ts": BUSCA}),
+        Caso("funcao nova com laco e let", {"src/a.ts": LACO}, "laco com let", False, base=N22),
+        Caso("let decidido dentro da propria volta", {"src/a.ts": BUSCA.replace("  return achada?.id\n", "  for (const m of ms) {\n    let cor = 'a'\n    if (m.lida) cor = 'b'\n    pinta(cor)\n  }\n")}, "laco com let", False,
+             base={**N22, "src/a.ts": BUSCA}),
+        Caso("Python: complexidade", {"a.py": "def taxa(caso):\n" + "".join(f"    if caso == {n} and ok:\n        return {n}\n" for n in range(8)) + "    return 0\n"}, "FALHOU.*complexidade 16"),
+        Caso("Python: elif em fila no limite", {"a.py": "def taxa(caso):\n    if caso == 0:\n        return 0\n" + "".join(f"    elif caso == {n}:\n        return {n}\n" for n in range(1, 15))}, "complexidade", False),
+        Caso("Python: ternario em cadeia", {"a.py": "def cor(e):\n    return " + "".join(f"{n} if e == {n} else " for n in range(15)) + "0\n"}, "complexidade", False),
+        Caso("Go: complexidade", {"a.go": "package a\n\nfunc Taxa(caso int) int {\n" + "".join(f"\tif caso == {n} && ok {{\n\t\treturn {n}\n\t}}\n" for n in range(8)) + "\treturn 0\n}\n"}, "FALHOU.*complexidade 16", base=GO),
+        Caso("C#: guarda sem chave tambem conta", {"src/A.cs": cs("".join(f"        if (ids.Count == {n}) return;\n" for n in range(16)))}, "FALHOU.*complexidade 16"),
         Caso("Rust: quatro parametros", {"src/a.rs": "pub fn f(a: u8, b: u8, c: u8, d: u8) {\n    g();\n}\n"}, "param", base=RUST),
     ],
     "ARQUIVO": [

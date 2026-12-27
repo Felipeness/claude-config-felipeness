@@ -87,7 +87,7 @@ Ele julga só linha nova do diff.
 | TAMANHO | mais de 400 linhas, 20 arquivos ou 50 commits, sem contar lock e gerado |
 | SOBRAS | `debug: true`, `debugger`, impressão no console, TODO, plano commitado, erro relançado sem a causa |
 | SEGREDO | credencial no diff, em arquivo sem commit e no histórico da branch |
-| DESENHO | função "get" que escreve, estado global, `any`, cast e os sete padrões abaixo |
+| DESENHO | função que ficou complexa demais ou trocou busca por laço, função "get" que escreve, estado global, `any`, cast e os sete padrões abaixo |
 | MENCAO | citação de IA ou rastro de como o trabalho foi feito, na mesma regra da trava de comandos |
 
 Os sete padrões que costumam virar incidente. Se um aparecer, corrija o código, não a regra:

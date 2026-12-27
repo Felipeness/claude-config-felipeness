@@ -8,6 +8,7 @@ Exit:  0 passou (com ou sem ATENCAO), 1 FALHOU, 2 nao deu para rodar.
 """
 import ast
 import contextlib
+import difflib
 import functools
 import json
 import os
@@ -930,10 +931,38 @@ def roda_desenho(alvos, entrega):
     return desenho.verificar({a.caminho: {n - 1 for n in a.ineditas} for a in alvos}, entrega.merge_base)
 
 
+def alvos_do_desenho(arquivos):
+    return [a for a in arquivos if a.existe and not a.eh_teste and not a.eh_gerado
+            and PurePosixPath(a.caminho).suffix.lower() in {*LINGUAGEM, ".php", ".phtml"} & {*lang.EXTENSOES}]
+
+
+def compara(caminho, antes):
+    """O que mudou num arquivo entre duas versoes, no mesmo modelo do diff da branch."""
+    arquivo, velhas = Arquivo(caminho, "M" if antes else "A"), antes.replace("\r\n", "\n").split("\n")
+    trocas = [t for t in difflib.SequenceMatcher(None, velhas, arquivo.linhas).get_opcodes() if t[0] != "equal"]
+    arquivo.novas = {n + 1: arquivo.linhas[n] for *_, ini, fim in trocas for n in range(ini, fim)}
+    arquivo.removidas = [linha for _, ini, fim, *_ in trocas for linha in velhas[ini:fim]]
+    return arquivo
+
+
+def edicao(pedido):
+    """Uma edicao so, para o hook piora-do-codigo.js: {"base": commit de antes, "arquivos": {caminho: fonte de antes,
+    ou None para ler na base}}. Devolve em JSON o que reprovaria a PR."""
+    base, fontes = pedido["base"], pedido["arquivos"]
+    antes = {**desenho.fontes_na_base(base, [c for c, fonte in fontes.items() if fonte is None]),
+             **{c: fonte for c, fonte in fontes.items() if fonte is not None}}
+    alvos = alvos_do_desenho(compara(c, antes.get(c, "")) for c in fontes)
+    achados, _ = desenho.verificar({a.caminho: {n - 1 for n in a.ineditas} for a in alvos}, base, antes)
+    reprovados = [(local.split(":")[0], local, mensagem) for nivel, mensagem, local in achados if nivel == "FALHOU"]
+    fixa = (desenho.saida_git(["rev-parse", "-q", "--verify", base]) or b"HEAD").decode().strip() if reprovados else base
+    print(json.dumps([{"base": fixa, "caminho": caminho, "antes": antes.get(caminho, ""), "local": local, "mensagem": mensagem}
+                      for caminho, local, mensagem in reprovados]))
+    return 0
+
+
 def bloco_desenho(entrega, relatorio):
     relatorio.bloco("[7] DESENHO")
-    alvos = [a for a in entrega.arquivos if a.existe and not a.eh_teste and not a.eh_gerado
-             and PurePosixPath(a.caminho).suffix.lower() in {*LINGUAGEM, ".php", ".phtml"} & {*lang.EXTENSOES}]
+    alvos = alvos_do_desenho(entrega.arquivos)
     grupos = {}
     achados, motores = roda_desenho(alvos, entrega) if alvos else ([], {})
     for nivel, mensagem, local in achados:
@@ -1001,7 +1030,7 @@ def main(argumentos):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv[1:]))
+        sys.exit(edicao(json.load(sys.stdin.buffer)) if sys.argv[1:] == ["--edicao"] else main(sys.argv[1:]))
     except BaseErrada as motivo:
         print(f"  FALHOU  {motivo}")
         sys.exit(1)
