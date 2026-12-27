@@ -40,9 +40,16 @@ O argumento pode ser:
    git push -u origin <branch>-dev
    ```
 
-6. **Criar PR**: com referência à PR master no body
+6. **Criar PR**: com referência à PR master no body. Rode antes a checagem do repositório nesta branch: a base é outra, então a prova da PR master não vale aqui.
    ```bash
-   gh pr create --base develop --title "<mesmo título>" --body "## Summary\n\n<resumo>\n\n## Espelho da PR master\n\nPR master: <url>\n\n## Jira\n\n<jira link>"
+   gh pr create --base develop --title "<mesmo título>" --body-file - <<'EOF'
+   <o que muda, em uma ou duas frases>
+
+   Espelho da PR master: <url>
+
+   Card: <link do card, ou N/A (motivo)>
+   Rodei: `<comando>`, passou neste commit.
+   EOF
    ```
 
 7. **Reportar**: mostrar as duas URLs (master + develop)

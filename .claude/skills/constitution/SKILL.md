@@ -1,6 +1,6 @@
 ---
 name: constitution
-description: Create or validate per-project constitution (non-negotiable principles). Optional: use when the user asks for project principles. Defines architectural and domain constraints that brainstorming, writing-plans, and pre-implementation-audit check against.
+description: Create or validate per-project constitution (non-negotiable principles). Optional: use when the user asks for project principles. Defines architectural and domain constraints that pre-implementation-audit and phase-gate check against.
 ---
 
 # Project Constitution
@@ -106,9 +106,8 @@ Unlike CLAUDE.md (global coding standards), a constitution is **project-specific
 ## Integration Points
 
 This document is consumed by:
-- **brainstorming** — spec self-review checks spec doesn't violate principles
-- **writing-plans** — plan self-review checks tech decisions against constraints
 - **pre-implementation-audit** — checks the plan against principles that block
+- **phase-gate** — checks the spec and the plan, when you run it
 
 ## Rules
 

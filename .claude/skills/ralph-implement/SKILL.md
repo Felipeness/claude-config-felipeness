@@ -278,7 +278,7 @@ TUDO esta feito. Abra o PR final.
 4. Abra o PR:
    ```bash
    gh pr create \
-     --title "feat<SCOPE>: <titulo da task>" \
+     --title "feat<SCOPE>: <titulo da task, em minuscula>" \
      --body "$(cat <<'EOF'
    ## Summary
    <resumo baseado no journal — o que foi implementado, decisoes tomadas>
@@ -294,6 +294,7 @@ TUDO esta feito. Abra o PR final.
    <itens de seguranca fechados, ou "fora do escopo desta task">
 
    Jira: <modo Jira: https://empresa.atlassian.net/browse/PROJ-1234 | freeform: N/A (freeform)>
+   Rodei: `<comando do passo 3>`, passou neste commit.
    EOF
    )"
    ```

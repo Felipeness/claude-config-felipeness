@@ -241,7 +241,7 @@ Good candidates for collapsing: configuration reference, full endpoint lists, de
 
 ## Checklist Before Finishing
 
-- [ ] TWO files generated: README.md (EN) + README.pt-BR.md (PT-BR)
+- [ ] TWO files generated: README.md (PT-BR) + README.en.md (EN)
 - [ ] Language switcher at top of both files
 - [ ] Hero zone is centered with tagline + badges + metrics
 - [ ] At least 2 Mermaid diagrams (architecture + flow/state/gantt)

@@ -65,13 +65,14 @@ Analise o codigo com base nos padroes SOLID, DRY, KISS, YAGNI, CUPID e boas prat
 
 ## Output Esperado
 
-### Codigo Revisado e Otimizado
+### Mudancas Sugeridas
+Esta skill nao edita nada. Para cada sugestao, `arquivo:linha` e o trecho proposto:
 ```typescript
-// Codigo otimizado aqui
+// trecho proposto
 ```
 
 ### Resumo Tecnico das Melhorias
-- **Mudancas aplicadas**: lista de otimizacoes
+- **O que melhora**: as sugestoes, da mais importante para a menos
 - **Impacto em performance**: melhorias de complexidade/memoria
 - **Impacto em manutencao**: legibilidade/testabilidade
 

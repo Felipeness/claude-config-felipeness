@@ -11,10 +11,10 @@ Para qualquer Ralph Loop ativo no projeto atual.
 
 ### 1. Verificar loops ativos
 
-Procure por runners ativos em `.claude/ralph-state/` e `.claude/guideline-state/`:
+Procure por runners ativos em `.claude/ralph-state/`:
 
 ```bash
-ls .claude/ralph-state/*/runner.pid .claude/guideline-state/*/runner.pid 2>/dev/null
+ls .claude/ralph-state/*/runner.pid 2>/dev/null
 ```
 
 Tambem verifique o legado:
@@ -29,13 +29,9 @@ Para cada runner ativo:
 1. Leia o `config.json` para obter task type e task id
 2. Leia o `journal.md` para resumo do progresso
 3. Leia o `progress.md` para status do checklist
-4. Mate o processo (para tasks `guideline` e `guideline-jira`, troque `ralph-state` por `guideline-state` nos comandos abaixo):
+4. Encerre pelo runner, na pasta do projeto. Ele derruba o loop com tudo o que abriu e apaga o `runner.pid`:
    ```bash
-   kill $(cat .claude/ralph-state/<task-id>/runner.pid) 2>/dev/null
-   ```
-5. Remova o PID file:
-   ```bash
-   rm .claude/ralph-state/<task-id>/runner.pid
+   node ~/.claude/scripts/ralph-runner.js --task-id <task-id> --stop
    ```
 
 Reporte ao usuario:
@@ -61,5 +57,5 @@ Informe: "Nenhum Ralph Loop ativo neste projeto."
 
 Pergunte ao usuario:
 > "Quer manter os state files em `.claude/ralph-state/<id>/` para referencia? (journal, progress, logs)"
-> - Se sim: manter tudo exceto runner.pid
-> - Se nao: `rm -rf .claude/ralph-state/<id>/`
+> - Se sim: nao mexa em nada
+> - Se nao: a trava barra remocao recursiva aqui. Passe o comando para ele rodar: `! rm -r .claude/ralph-state/<id>`
