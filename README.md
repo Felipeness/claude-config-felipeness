@@ -33,6 +33,7 @@ Escreva o pedido do seu jeito, ou mande so a chave do card: a skill entra sozinh
 - **Trava de comandos reescrita** — `hooks/trava-comandos.js` le o comando como o shell leria, com aspas, variavel e `&&`, em vez de procurar texto. Nos 1.207 comandos de teste (`hooks/trava/casos.json`), a anterior deixava passar 519 perigosos e barrava 92 inocentes. Esta acerta todos.
 - **Copia antes do estrago** — `hooks/rede-git.js` guarda o que nao foi commitado em `refs/resgate/` antes de `reset`, `clean`, `checkout` e `rm`.
 - **Check do repositorio antes de encerrar** — `hooks/stop-check.js` roda o comando que voce escolheu em `~/.claude/checks.json`, e o gate de PR roda o completo.
+- **Codigo que piora avisa na hora** — `hooks/piora-do-codigo.js` compara cada funcao com ela mesma antes da edicao, inclusive a feita pelo shell. No teste com o mesmo pedido, sem ele a funcao foi de 13 para 34 de complexidade; com ele, saiu dividida, com no maximo 7.
 - **CI vigiado** — `hooks/vigia-ci.js` acompanha o CI depois do push e avisa se ficar vermelho. `hooks/merge-verde.js` so deixa passar merge com tudo verde.
 - **`verificar-entrega` com regra por linguagem** — C#, Go, Rust, Python e Node, so nas linhas novas do diff.
 - **Tres workflows** — `/revisar-pr`, `/investigar-bug` e `/auditar-modulos`, com um agente que tenta derrubar cada achado.
@@ -161,6 +162,7 @@ Afinacao com base no que mudou no Claude Code (v2.1.x) e ganhos de qualidade:
 │   ├── pre-pr-gate.js           # PR so abre com titulo, corpo e check verdes
 │   ├── merge-verde.js           # Merge so com CI verde
 │   ├── stop-check.js            # Check do repositorio antes de encerrar
+│   ├── piora-do-codigo.js       # Avisa quando a edicao deixa a funcao pior
 │   ├── vigia-ci.js              # Acompanha o CI depois do push
 │   └── ...                      # A lista completa esta em Hooks
 └── rules/
@@ -719,7 +721,8 @@ O arquivo inteiro esta em `.claude/settings.json`. O que costuma interessar:
 | `despacho.js` | antes de abrir subagente | Completa o pedido com as skills que faltam, em vez de negar |
 | `skills-gate.js` | antes de editar codigo | Pede a skill da linguagem antes da primeira edicao |
 | `pipeline-precheck.js` | antes de executar plano | Plano arriscado so executa depois da auditoria |
-| `lint-after-edit.js` | depois de editar | Biome ou ESLint so no arquivo editado |
+| `piora-do-codigo.js` | depois de editar, pelo shell tambem, e antes de encerrar | Compara cada funcao com ela mesma antes da edicao. Ficou complexa demais ou trocou busca por laco: o aviso volta na hora, e o que continuar pior segura o fim do turno, uma vez |
+| `lint-after-edit.js` | depois de editar | Biome, oxlint ou ESLint so nos arquivos editados |
 | `csharp-after-edit.js` | depois de editar `.cs` | Aponta espera sincrona, `catch` vazio e configuracao que nenhum codigo le. Nunca bloqueia |
 | `stop-check.js` | antes de encerrar | Roda o comando `rapido` do repositorio, so se algo mudou |
 | `lembretes.js` | depois de ler documento, editar e receber revisao | Repete a regra na hora em que ela decide: quem vence quando documento e codigo discordam, nada de calar teste para passar, achado de revisao so vira edicao depois de falhar. Uma vez por agente. Nunca bloqueia |
