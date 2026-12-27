@@ -64,7 +64,7 @@ A skill `guidelines` conduz todo pedido que muda código, do ajuste de um commit
 - Contorno que veio de nota, resumo ou outro agente não é prova: rode a checagem pura e relate esse resultado.
 - Se a sua mudança quebrou um chamador em outro módulo, consertar esse chamador faz parte da tarefa. Se o conserto mudar regra de negócio, pare e pergunte.
 - Não medir desempenho, comparar com a versão antiga nem repetir teste que já passou, a não ser que eu peça. Bug difícil de reproduzir ou mudança arriscada: conferir o quanto precisar.
-- Antes da PR, a linha `risco:` do `check.sh` diz a revisão: `pequena` nenhuma, `normal` com `/code-review medium`, `arriscada` com `high`. No máximo três rodadas, para caçar bug. `ultrathink-review` é para desenho novo, e `pr-jira-review` para PR de colega. Achado de revisor só vira edição depois de falhar no código atual.
+- Antes da PR, a linha `risco:` do `check.sh` sugere a revisão: `pequena` nenhuma, `normal` com `/code-review medium`, `arriscada` com `high`. Subir ou descer conforme o estrago; para descer, uma linha com o motivo. No máximo três rodadas, para caçar bug. `ultrathink-review` é para desenho novo, e `pr-jira-review` para PR de colega. Achado de revisor só vira edição depois de falhar no código atual.
 
 ## Git e PR
 - Commit, push e PR a cada passo concluído, na branch de trabalho, sem pedir, em repositório meu público também. Merge só quando eu mandar.

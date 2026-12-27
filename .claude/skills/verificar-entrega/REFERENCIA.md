@@ -152,7 +152,7 @@ recente, e a que fica referencia as outras.
 
 ## Bateria de regressão dos detectores
 
-Antes de mexer no `desenho.py`, garanta que estes sete continuam com o resultado esperado.
+Antes de mexer no `desenho.py`, garanta que estes casos continuam com o resultado esperado.
 Os fixtures são o código real dos incidentes. Os casos de irmãos (7, 7b e 7c) rodam
 sozinhos: `bash scripts/bateria_irmaos.sh`. O caso 15 também, com o commit real como
 fixture: `bash scripts/bateria_estado_window.sh`.

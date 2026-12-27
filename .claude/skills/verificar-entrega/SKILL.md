@@ -5,7 +5,9 @@ description: Verificação final, do "terminei" até a PR verde. Mede o risco do
 
 # Verificar entrega
 
-**Regra dura: só escreva "verificado", "testado" ou "validado" sobre algo que você rodou depois da última edição, com o resultado na mão.** Editou de novo? A prova caiu.
+**Regra dura: só escreva "verificado", "testado" ou "validado" sobre algo que você rodou depois da última edição, com o resultado na mão.** Editou de novo? A prova caiu. Mudou só documento? A dos testes continua valendo.
+
+**O resto se ajusta ao diff.** Fixo é só isto: a regra acima, o `check.sh` e o que o gate de PR cobra. O nível, a ordem e as perguntas são ponto de partida. Faça o que pode achar defeito nesta mudança e deixe de fora o que não pode. Deixou de fora algo que a tabela pede? Uma linha na conversa, com o motivo.
 
 Esta skill substitui `verification-before-completion`, `requesting-code-review` e `finishing-a-development-branch`. Não carregue as três.
 
@@ -15,40 +17,42 @@ Esta skill substitui `verification-before-completion`, `requesting-code-review` 
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh <base>
 ```
 
-`<base>` é a branch de destino da PR: `origin/main`, `origin/master` ou `origin/develop`. Ele leva poucos segundos e a linha `risco:` diz o nível, por tamanho e caminho.
-Suba o nível se a mudança mexer em dinheiro, dado que não volta, contrato que outro sistema usa ou acesso, mesmo que ele diga `normal`. Para baixar, escreva o motivo em Decisões.
+`<base>` é a branch de destino da PR: `origin/main`, `origin/master` ou `origin/develop`. Ele leva poucos segundos e a linha `risco:` sugere o nível, por tamanho e caminho. É um palpite, porque ele não entende o que o código faz. O nível final é seu:
+
+- **Suba** se a mudança mexer em dinheiro, dado que não volta, contrato que outro sistema usa ou acesso, mesmo que ele diga `normal`.
+- **Desça** se só o caminho assusta: texto da tela de login, nome de variável no pagamento, comentário na migração. O motivo vai em uma linha de Decisões.
 
 | | pequena | normal | arriscada |
 |---|---|---|---|
 | O que é | até 30 linhas de código e 3 arquivos, sem contar teste e documento | o resto | acesso, dinheiro, migração, webhook, deploy |
 | Revisão de bug | não | `/code-review medium` | `/code-review high` |
-| Ver rodando | se mudou o que o usuário vê | sempre | sempre, nos dois estados da flag |
-| Extra | nada | nada | seção 3 |
+| Ver rodando | se mudou o que o usuário vê | se tem o que ver: tela, endpoint, comando, job | sempre; com flag, nos dois estados dela |
+| Extra | nada | nada | as perguntas da seção 3 que o diff toca |
 
 Hotfix com incidente aberto: faça o caminho da pequena e conte na conversa o que ficou sem conferir.
 PR espelho: revise só o que mudou no conflito. O check roda de novo, porque a base é outra.
 
 ## 2. A ordem
 
-O barato vem antes, e a suíte completa vem por último: qualquer correção derruba a prova dela.
+O barato vem antes, e a suíte completa vem por último: qualquer correção derruba a prova dela. Passo que não se aplica, pule.
 
 1. **Commit.**
-2. **Revisão e tela ao mesmo tempo.** Chame a skill `code-review` com `medium <base>...HEAD`: ela roda em contexto que não viu a conversa. Enquanto isso, suba o app com a skill `run` e use a mudança como o usuário usaria: o caminho principal, o vazio e o erro.
+2. **Revisão e tela ao mesmo tempo.** Chame a skill `code-review` com o nível da tabela e `<base>...HEAD`, como em `high origin/main...HEAD`: ela roda em contexto que não viu a conversa. Enquanto isso, suba o app com a skill `run` e use a mudança como o usuário usaria: o caminho principal, o vazio e o erro.
    - Tela portada de outra: compare lado a lado com a antiga.
    - Costura entre Angular e React: clique nos dois sentidos.
    - Login externo: force o retorno com erro.
-3. **Achado de revisor só vira edição depois de falhar no código atual**, num teste ou comando. Não falhou? Não edite: responda ao achado com o comando e a saída, e isso conta como resolvido. Se a correção quebrar outro teste, descarte a correção, não o achado. Segunda rodada só no que mudou, no máximo três.
+3. **Achado de revisor só vira edição depois de falhar no código atual**, num teste ou comando. Não falhou? Não edite: responda ao achado com o comando e a saída, e isso conta como resolvido. Se a correção quebrar outro teste, descarte a correção, não o achado. Segunda rodada só se a correção passou de poucas linhas, e só no que mudou. No máximo três.
 4. **Correção de bug:** o teste novo tem que falhar sem a correção. Rode só ele, com e sem.
 5. **Refactor ou ganho de desempenho em função com lógica:** compare a saída antiga com a nova pelo `comparar.mjs` da skill `refactoring`.
 6. **Atalhos.** Rode o comando como está no `package.json` ou no CI, sem variável na frente nem flag extra. Alguma checagem só passa por caso especial, valor fixo, mock, skip ou variável definida à mão? Então o estado é "bloqueado", e você conta.
 7. **Check completo**, já no commit final: o `completo` do repositório em `~/.claude/checks.json`. O gate de PR roda o mesmo comando e aproveita o resultado enquanto o commit não mudar.
 
 `FALHOU` bloqueia. `ATENCAO` você corrige quando é defeito do seu diff; o que ficar, conta na conversa, nunca na PR.
-`ultrathink-review` entra só quando nasce módulo, contrato ou abstração nova. `pr-jira-review` é para PR de colega.
+`ultrathink-review` é opcional: vale quando nasce contrato ou abstração que outros vão usar. `pr-jira-review` é para PR de colega.
 
 ## 3. Só na arriscada
 
-Responda cada uma com arquivo e linha. Todas já falharam aqui.
+Responda com arquivo e linha as que o diff toca. As outras cabem numa linha: `não se aplica: 2, 4, 8`. Todas já falharam aqui.
 
 1. **Todo caminho de escrita filtra os mesmos campos privilegiados?** Liste os endpoints da entidade. `delete data.superUser` em dois de três deixa o `PUT` aberto.
 2. **Todo caminho que aceita token confere a assinatura?** `jwt.decode()` não confere nada.
@@ -133,4 +137,4 @@ O hook `vigia-ci` acompanha o CI e avisa se ficar vermelho. Corrija no máximo t
 
 Tamanho sozinho não é motivo para fatiar. Primeiro corte repetição, plano em markdown e código sem uso. Se o assunto já tem PR aberta, o commit entra nela.
 Fatie só quando uma parte pode entrar sozinha e a outra é arriscada: tipos e tabelas, código atrás de flag desligada, primeiro consumidor, os outros consumidores, remoção do antigo. Mergeie a primeira antes de abrir a segunda.
-PR com mais de 10 dias, conflito ou 50 commits: refaça a partir da base atual e feche a antiga citando a nova.
+PR velha, com conflito grande ou passando de 50 commits: compare o custo de resolver com o de refazer a partir da base atual. Refez? Feche a antiga citando a nova.
