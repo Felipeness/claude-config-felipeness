@@ -5,6 +5,7 @@
 //   3. docker ligado no turno e esquecido
 //   4. "os testes passaram" com codigo editado depois do ultimo teste, ou com so parte da suite
 const fs = require('fs');
+const { BIN, OPCOES, comoOShellLe, naPosicao, soComandos } = require('./trava/sintaxe.js');
 
 const JANELA_BYTES = 8 * 1024 * 1024;
 const AGENTE = new Set(['subagent', 'workflow', 'teammate']);
@@ -18,11 +19,39 @@ const DESCE_DOCKER = /\bdocker(-| )compose\b[^\n;|&]*\b(down|stop)\b|\bdocker (s
 const CODIGO = /\.([cm]?[jt]sx?|vue|svelte|py|go|rs|cs|java|kt|php|rb|swift|sql|sh|css|scss|html)$/i;
 const RASCUNHO = /[\\/](scratchpad|node_modules|Temp)[\\/]/i;
 const TROCA_DE_BRANCH = /\bgit\b[^\n;|&]*\s(switch|checkout|pull|stash|worktree)\b/;
-const RODA_TESTE = /\b((npm|pnpm|yarn|bun)\s+(run\s+|-\S+\s+)*test|(go|cargo|dotnet)\s+test|vitest|jest|pytest|playwright test|(node|python3?|bash|sh)\s[^\n;|&]*test)/;
-// O CI e o gate de PR rodam a suite no commit: valem como checagem.
-const CHECAGEM = new RegExp(`${RODA_TESTE.source}|\\b((npm|pnpm|yarn|bun)\\s+(run\\s+|-\\S+\\s+)*(build|lint|typecheck|check|tsc)|ruff|pyright|mypy|tsc|eslint|biome|(go|cargo|dotnet)\\s+(build|vet|check|clippy)|mvnw?|gradlew?|make|check\\.sh|gh (pr (checks|create)|run (watch|view)))\\b`);
-const SO_PARTE = /[^\s*]+[._](test|spec)\.\w+|\btest_\w+\.py\b|\btests?\/[\w.-]+|::\w|\s(-t|-k|-run|--grep|--filter|--testNamePattern|--test-name-pattern)[\s=]/;
-const DISSE_QUE_PASSOU = /\b(testes?|su[ií]te|build|lint|typecheck|tipos?|checks?|CI)\b[^.\n|]{0,70}(?<!n[ãa]o )\b(passou|passaram|passando|passam?|verdes?|limpo|sem erro|ok)\b|(?<!n[ãa]o )\b(passou|passaram|verde)\b[^.\n|]{0,40}\b(testes?|su[ií]te|build|lint|tipos?)\b|\b\d+\s*(de|\/)\s*\d+\b[^.\n|]{0,30}(teste|pass|verde)/i;
+
+const GERENTE = String.raw`(?:npm|pnpm|yarn|bun|uvx?)\s+${OPCOES}(?:(?:run|exec)\s+${OPCOES})?`;
+const TESTA = [
+  String.raw`${GERENTE}(?:test\b|(?:check|verify)(?![\w:-]))`,
+  String.raw`(?:${GERENTE})?(?:vitest|jest|pytest|playwright\s+test)\b`,
+  String.raw`(?:go|cargo|dotnet)\s+test\b`,
+  String.raw`(?:python3?|py)${BIN}[^\n;|&]*?[\s/._:-](?:py|unit)?test`,
+  // Para no interpretador: o nome do arquivo fica nos argumentos, onde "soma.test.js" conta como parte.
+  String.raw`(?:node|bash|sh)${BIN}(?=[^\n;|&]*?(?:[\s/._:-](?:vi)?test|\bjest))`,
+  String.raw`make\s[^\n;|&]*?(?:test|check|verify)\b`,
+  String.raw`(?:mvnw?|gradlew?)\s[^\n;|&]*?(?:test|check|verify|package|install|build)\b`,
+  // Suite por script do projeto. O check.sh da verificar-entrega confere o diff e nao roda teste.
+  String.raw`(?:bash|sh)${BIN}(?![^\n;|&]*verificar-entrega)[^\n;|&]*?(?:check|completo|suite)[\w-]*\.sh`,
+  // Levam a linha toda: filtro do turbo escolhe pacote, e texto de PR nao escolhe teste.
+  // O CI e o gate de PR rodam a suite no commit: valem como teste.
+  String.raw`(?:(?:turbo|nx)\s[^\n;|&]*?\btest|gh\s+(?:pr\s+(?:checks|create)|run\s+(?:watch|view)))\b[^\n;|&]*`,
+];
+const RODA_TESTE = naPosicao(TESTA, 'g');
+const RODA_CHECAGEM = naPosicao([
+  ...TESTA,
+  String.raw`${GERENTE}(?:build|lint|typecheck|check|tsc)`,
+  String.raw`(?:ruff|pyright|mypy|tsc|eslint|biome|make|mvnw?|gradlew?)\b`,
+  String.raw`(?:go|cargo|dotnet)\s+(?:build|vet|check|clippy)\b`,
+  String.raw`(?:bash|sh)\s[^\n;|&]*check\.sh`,
+], 'g');
+const SO_PARTE = /[^\s*]+[._](?:test|spec)\.\w+|\btest_\w+\.py\b|\btests?\/(?!\S*(?:proj|\.Tests?|\.[cm]?js|\.sh)\b)[\w.-]+|::\w|^:(?:e2e|smoke|changed)\b|\s(?:-t|-k|-run|--grep|--filter|--testNamePattern|--test-name-pattern|--changed|--onlyChanged)(?=[\s=]|$)/;
+
+const PASSOU = /\b(?:passou|passaram|passando|passam?|verdes?|limpo|sem erro|ok)\b/i;
+// Duas destas na mesma frase prometem teste: "os testes passaram", "208 de 208 passou", "testes: 12 de 12".
+const PISTAS_DE_TESTE = [/\b(?:testes?|su[ií]te)\b/i, /\b([\d.]*\d)\s*(?:de|\/)\s*\1\b/, PASSOU];
+const OUTRA_CHECAGEM = /\b(?:build|lint|typecheck|tipos?|checks?|CI)\b/i;
+// Nao promete nada: "etapa 3 de 3", e o que o "nao" nega em "os testes ainda nao estao passando".
+const NAO_PROMETE = /\b(?:etapa|passo|parte|rodada)\s+\d+\s*(?:de|\/)\s*\d+|\bn[ãa]o(?:[ \t]+[^\s.,;|]+){1,3}/gi;
 const DISSE_QUE_FALTOU = /n[ãa]o (rodei|rodou|testei|verifiquei|validei|provado)|sem rodar|falta rodar|s[óo] (rodei|rodou|os testes|parte)/i;
 
 if (require.main === module) principal();
@@ -103,14 +132,27 @@ function dockerLigado(usos, resposta) {
 }
 
 function semProva(usos, mudancas, resposta) {
-  if (!DISSE_QUE_PASSOU.test(resposta) || DISSE_QUE_FALTOU.test(resposta)) return false;
+  const prova = provaPrometida(resposta);
   const ultima = usos.findLastIndex((uso) => codigoEditado(uso, mudancas));
-  if (ultima === -1) return false;
-  const checagens = usos.slice(ultima).map((uso) => uso.input?.command ?? '').filter((comando) => CHECAGEM.test(comando));
-  const testes = checagens.filter((comando) => RODA_TESTE.test(comando));
-  if (checagens.length > 0 && !(testes.length > 0 && testes.every((comando) => SO_PARTE.test(comando)))) return false;
-  const falta = checagens.length === 0 ? `voce editou ${codigoEditado(usos[ultima], mudancas)} depois da ultima checagem` : 'depois da ultima edicao rodou so parte da suite';
-  return `${falta}, e a resposta diz que passou. Rode a suite inteira agora, uma vez, e responda com esse resultado. Se nao der, escreva o que nao rodou e por que.`;
+  if (!prova || ultima === -1 || DISSE_QUE_FALTOU.test(resposta)) return false;
+  const rodadas = usos.slice(ultima).flatMap((uso) => argumentosDeCada(prova, uso.input?.command ?? ''));
+  if (rodadas.some((argumentos) => prova !== RODA_TESTE || !SO_PARTE.test(argumentos))) return false;
+  const falta = rodadas.length > 0
+    ? 'depois da ultima edicao rodou so parte da suite'
+    : `voce editou ${codigoEditado(usos[ultima], mudancas)} e nao rodou ${prova === RODA_TESTE ? 'os testes' : 'a checagem'} depois`;
+  return `${falta}, e a resposta diz que passou. Rode agora, uma vez (teste: a suite inteira), e responda com esse resultado. Se nao der, escreva o que nao rodou e por que.`;
+}
+
+function provaPrometida(resposta) {
+  const frases = resposta.replace(NAO_PROMETE, '').split(/\.(?=\s|$)|[\n|;]/);
+  if (frases.some((frase) => PISTAS_DE_TESTE.filter((pista) => pista.test(frase)).length > 1)) return RODA_TESTE;
+  return frases.some((frase) => OUTRA_CHECAGEM.test(frase) && PASSOU.test(frase)) && RODA_CHECAGEM;
+}
+
+// So o que vem depois de cada execucao: o "-t" do docker e o "--filter" do pnpm nao escolhem teste.
+function argumentosDeCada(prova, comando) {
+  const lido = comoOShellLe(soComandos(comando));
+  return [...lido.matchAll(prova)].map((achado) => lido.slice(achado.index + achado[0].length).split(/[;&|\n]/)[0]);
 }
 
 // Editar e testar no mesmo comando conta como testado: a edicao fica na posicao do comando.
