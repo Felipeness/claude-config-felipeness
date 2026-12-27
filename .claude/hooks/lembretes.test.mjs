@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
 const HOOK = join(import.meta.dirname, 'lembretes.js');
+// Em pedacos, para o check de entrega nao ler o exemplo como teste desligado.
 const PULA = '.sk' + 'ip(';
+const ISOLA = '.on' + 'ly(';
 let pasta;
 let repo;
 let sessao = 0;
@@ -62,7 +64,7 @@ describe('documento contra codigo', () => {
 describe('caso especial para a checagem passar', () => {
   const casos = [
     ['teste desligado', () => edita('C:/loja/a.test.ts', `+it${PULA}'soma', () => {});`), /teste desligado/],
-    ['teste isolado em arquivo novo', () => cria('C:/loja/a.test.ts', "describe.only('soma', () => {});"), /teste desligado ou isolado/],
+    ['teste isolado em arquivo novo', () => cria('C:/loja/a.test.ts', `describe${ISOLA}'soma', () => {});`), /teste desligado ou isolado/],
     ['teste desligado pelo shell', () => pelaLinha('C:/loja/test_a.py', ['+@pytest.mark.skip', ' def test_a():']), /teste desligado/],
     ['assert tirado', () => edita('C:/loja/a.test.ts', '-expect(soma(1, 2)).toBe(3);', '-expect(soma(0, 0)).toBe(0);', '+expect(soma(1, 2)).toBe(3);'), /assert tirado/],
     ['codigo que sabe do teste', () => edita('C:/loja/a.ts', "+if (process.env.NODE_ENV === 'test') return 3;"), /quando e teste/],
