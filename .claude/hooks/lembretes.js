@@ -8,7 +8,7 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { caminhoLocal, pastaDoComando } = require('./trava/comum.js');
+const { CODIGO, NAO_E_DO_PROJETO, arquivosMudados, caminhoLocal, pastaDoComando, repositorioDe } = require('./trava/comum.js');
 const { soComandos } = require('./trava/sintaxe.js');
 
 // Junto das marcas do skills-gate.js, que ja apaga as sessoes velhas.
@@ -18,11 +18,8 @@ const DOCUMENTO = /(?:^|[\\/])(?:(?:README|CONTRIBUTING|ARCHITECTURE|CONVENTIONS
 // [ \t]* e nao \s*: corpo de heredoc chega aqui em branco, e atravessar linha custava 15 s em arquivo grande.
 const LEITURA = /(?:^|[;&|(\n])[ \t]*(?:rtk\s+)?(?:cat|sed|awk|head|tail|less|bat|grep|rg|Get-Content|gc)\s([^;&|\n]*)/g;
 
-const CODIGO = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|cs|java|kt|php|rb|swift)$/i;
 const TESTE = /[._-](?:test|spec)\.\w+$|[\\/](?:tests?|__tests__)[\\/]|[\\/]test_[^\\/]*\.py$|Tests?\.(?:cs|java|kt)$/i;
 const CONFIGURACAO = /\.config\.\w+$/i;
-// Rascunho nao vai para a PR, e codigo gerado ja nasce com o lint desligado.
-const NAO_E_DO_PROJETO = /[\\/](?:scratchpad|node_modules|dist|migrations)[\\/]|\.(?:designer|g|gen|generated)\.\w+$|ModelSnapshot\.cs$/i;
 const ASSERT = /\b(?:expect|assert\w*)\b|\.should\b|\bt\.(?:Error|Fatal)f?\(/g;
 const ATALHOS = [
   {
@@ -82,6 +79,7 @@ function soLetras(texto) {
 
 function leuDocumento({ tool_name: nome, tool_input: pedido = {}, cwd = process.cwd() }) {
   const lidos = nome === 'Read' ? [path.resolve(pedido.file_path ?? '')] : lidosPeloComando(pedido.command ?? '', cwd);
+  // Fora de repositorio nao ha codigo para discordar: nota, livro e relatorio ficam em silencio.
   const raiz = lidos.filter((arquivo) => DOCUMENTO.test(arquivo)).map(repositorioDe).find(Boolean);
   return raiz && {
     chave: `documento ${raiz.toLowerCase()}`,
@@ -98,13 +96,6 @@ function lidosPeloComando(comando, cwd) {
     .map((argumento) => path.resolve(pasta, caminhoLocal(argumento.replace(/["']/g, ''))));
 }
 
-// Fora de repositorio nao ha codigo para discordar: nota, livro e relatorio ficam em silencio.
-function repositorioDe(arquivo) {
-  const pasta = path.dirname(arquivo);
-  if (fs.existsSync(path.join(pasta, '.git'))) return pasta;
-  return pasta === arquivo || pasta === path.dirname(pasta) ? null : repositorioDe(pasta);
-}
-
 // ---------- 2. caso especial para a checagem passar ----------
 
 function calouChecagem(evento) {
@@ -117,15 +108,6 @@ function calouChecagem(evento) {
       + 'Se o teste contradiz a especificacao, ou depende do que nao existe aqui, pare e diga: item bloqueado e declarado e resultado aceito. '
       + 'Se foi o pedido que mudou a regra, siga e conte em Atalhos.',
   };
-}
-
-// Edit e Write trazem o proprio diff. No Bash ele vem em bashEditDiff; com outro comando rodando junto, pode nao ser deste.
-function arquivosMudados({ tool_input: pedido, tool_response: resposta }) {
-  const diff = resposta?.bashEditDiff;
-  if (diff) return diff.shared ? [] : diff.files ?? [];
-  if (!resposta?.filePath) return [];
-  const criado = [{ lines: String(pedido?.content ?? '').split('\n').map((linha) => `+${linha}`) }];
-  return [{ filePath: resposta.filePath, hunks: resposta.type === 'create' ? criado : resposta.structuredPatch ?? [] }];
 }
 
 function atalhosEm(arquivo, linhas) {

@@ -69,6 +69,7 @@ describe('caso especial para a checagem passar', () => {
     ['assert tirado', () => edita('C:/loja/a.test.ts', '-expect(soma(1, 2)).toBe(3);', '-expect(soma(0, 0)).toBe(0);', '+expect(soma(1, 2)).toBe(3);'), /assert tirado/],
     ['codigo que sabe do teste', () => edita('C:/loja/a.ts', "+if (process.env.NODE_ENV === 'test') return 3;"), /quando e teste/],
     ['lint calado', () => edita('C:/loja/a.ts', '+// eslint-disable-next-line'), /calada/],
+    ['lint calado por uma de duas chamadas em paralelo', () => pelaLinha('C:/loja/a.ts', ['+// eslint-disable'], { shared: true }), /calada/],
   ];
   for (const [nome, evento, esperado] of casos) it(`avisa: ${nome}`, () => assert.match(evento(), esperado));
 
@@ -80,7 +81,6 @@ describe('caso especial para a checagem passar', () => {
     ['codigo gerado', () => cria('C:/loja/Dados/20261020_Inicial.Designer.cs', '#pragma warning disable 612, 618')],
     ['documento que cita o padrao', () => edita('C:/loja/guia.md', `+it${PULA}'x'`)],
     ['teste com mais asserts', () => edita('C:/loja/a.test.ts', '+expect(soma(1, 2)).toBe(3);')],
-    ['mudanca de outro comando ao mesmo tempo', () => pelaLinha('C:/loja/a.ts', ['+// eslint-disable'], { shared: true })],
     ['arquivo apagado', () => shell('git rm a.test.ts', { bashEditDiff: { files: [{ filePath: 'C:/loja/a.test.ts', deleted: true, hunks: [{ lines: ['-expect(1).toBe(1);'] }] }] } })],
   ];
   for (const [nome, evento] of calados) it(`cala: ${nome}`, () => assert.equal(evento(), ''));

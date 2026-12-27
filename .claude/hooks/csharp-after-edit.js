@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PostToolUse (Edit|Write): regras de desenho de C# no arquivo que acabou de ser
+// PostToolUse (Edit|Write|Bash): regras de desenho de C# no arquivo que acabou de ser
 // editado, e config orfa quando a edicao mexe em Settings/appsettings ou apaga
 // codigo. Devolve o achado como additionalContext para a correcao acontecer na
 // mesma rodada, em vez de so aparecer no gate antes da PR.
@@ -13,9 +13,9 @@
 const fs = require('fs')
 const path = require('path')
 const { spawnSync } = require('child_process')
+const { arquivosMudados } = require('./trava/comum.js')
 
-const HOME = process.env.HOME || process.env.USERPROFILE
-const SCRIPTS = path.join(HOME, '.claude', 'skills', 'verificar-entrega-dotnet', 'scripts')
+const SCRIPTS = path.join(__dirname, '..', 'skills', 'verificar-entrega-dotnet', 'scripts')
 const DESENHO = path.join(SCRIPTS, 'desenho_dotnet.py')
 const CONFIG_ORFA = path.join(SCRIPTS, 'config_orfa.py')
 const LIMITE_MS = 6000
@@ -44,60 +44,56 @@ function base(raiz) {
   return 'HEAD'
 }
 
+const linhasMudadas = (hunks = []) => hunks.flatMap(({ lines }) => lines).filter((l) => /^[+-]/.test(l))
+
 // Edicao que tira mais do que poe pode ter apagado o ultimo leitor de uma chave.
-function apagouCodigo(entrada) {
-  const antes = entrada?.old_string ?? ''
-  const depois = entrada?.new_string ?? ''
-  return antes.length > depois.length
+function apagouCodigo({ hunks }) {
+  const linhas = linhasMudadas(hunks)
+  return linhas.filter((l) => l[0] === '-').length > linhas.length / 2
+}
+
+function regrasDeDesenho(arquivos, raiz) {
+  if (!arquivos.length) return null
+  const saida = rodar(PYTHON, [DESENHO, ...arquivos], raiz, { DESENHO_BASE: base(raiz) })
+  const linhas = (saida || '').split('\n').filter((l) => /FALHOU|ATENCAO|^\s{6,}\S/.test(l))
+  return linhas.some((l) => /FALHOU|ATENCAO/.test(l)) ? linhas.join('\n') : null
+}
+
+// So o que a edicao tocou: orfa antiga do repo nao e desta edicao, e repetir a lista
+// inteira a cada save viraria ruido que ninguem le.
+function configOrfa(mudados, raiz) {
+  if (!mudados.some((m) => ehConfiguracao(m.filePath) || apagouCodigo(m))) return null
+  const tocados = new Set(mudados.flatMap(({ hunks }) => linhasMudadas(hunks)).join(' ').match(/\w+/g))
+  const orfas = (rodar(PYTHON, [CONFIG_ORFA], raiz) || '')
+    .split('\n').filter((l) => l && !l.startsWith('!'))
+    .filter((l) => tocados.has(l.replace(/ \(\+.*$/, '').split(':').pop().trim()))
+  return orfas.length
+    ? 'config que nenhum codigo le neste repo (apague aqui e no Parameter Store, ou diga por que fica):\n' + orfas.map((l) => '  ' + l).join('\n')
+    : null
 }
 
 let bruto = ''
 process.stdin.on('data', (c) => (bruto += c))
 process.stdin.on('end', () => {
-  let evento
-  try { evento = JSON.parse(bruto) } catch { process.exit(0) }
-  const arquivo = evento?.tool_input?.file_path
-  if (!arquivo || !/\.(cs|json)$/.test(arquivo)) process.exit(0)
-  if (arquivo.endsWith('.json') && !ehConfiguracao(arquivo)) process.exit(0)
-  if (!fs.existsSync(DESENHO)) process.exit(0)
+  const mudados = arquivosMudados(JSON.parse(bruto))
+    .filter(({ filePath }) => (/\.cs$/.test(filePath) || ehConfiguracao(filePath)) && fs.existsSync(filePath))
+  if (!mudados.length || !fs.existsSync(DESENHO)) return
 
-  const raiz = raizDoRepo(path.dirname(arquivo))
-  if (!raiz) process.exit(0)
+  // shortcut: um repositorio por comando, o do primeiro arquivo; quem mexe em dois de uma vez cai no gate da PR.
+  const raiz = raizDoRepo(path.dirname(mudados[0].filePath))
+  if (!raiz) return
 
-  const achados = []
-
-  if (arquivo.endsWith('.cs')) {
-    const saida = rodar(PYTHON, [DESENHO, arquivo], raiz, { DESENHO_BASE: base(raiz) })
-    const linhas = (saida || '').split('\n').filter((l) => /FALHOU|ATENCAO|^\s{6,}\S/.test(l))
-    if (linhas.some((l) => /FALHOU|ATENCAO/.test(l))) achados.push(linhas.join('\n'))
-  }
-
-  if (ehConfiguracao(arquivo) || apagouCodigo(evento.tool_input)) {
-    // So o que a edicao tocou: orfa antiga do repo nao e desta edicao, e repetir
-    // a lista inteira a cada save viraria ruido que ninguem le.
-    const t = evento.tool_input || {}
-    const tocados = new Set(`${t.old_string ?? ''} ${t.new_string ?? ''} ${t.content ?? ''}`.match(/\w+/g) || [])
-    const orfas = (rodar(PYTHON, [CONFIG_ORFA], raiz) || '')
-      .split('\n').filter((l) => l && !l.startsWith('!'))
-      .filter((l) => tocados.has(l.replace(/ \(\+.*$/, '').split(':').pop().trim()))
-    if (orfas.length) {
-      achados.push(
-        'config que nenhum codigo le neste repo (apague aqui e no Parameter Store, ou diga por que fica):\n' +
-        orfas.map((l) => '  ' + l).join('\n'),
-      )
-    }
-  }
-
-  if (!achados.length) process.exit(0)
+  const arquivos = mudados.map(({ filePath }) => filePath)
+  const achados = [regrasDeDesenho(arquivos.filter((a) => a.endsWith('.cs')), raiz), configOrfa(mudados, raiz)].filter(Boolean)
+  if (!achados.length) return
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PostToolUse',
       additionalContext:
-        `Regras de C# do gate verificar-entrega depois de editar ${path.basename(arquivo)}:\n\n` +
+        `Regras de C# do gate verificar-entrega depois de editar ${arquivos.map((a) => path.basename(a)).join(', ')}:\n\n` +
         achados.join('\n\n') +
         '\n\nCorrija agora o que for FALHOU. ATENCAO pede correcao ou uma frase na PR dizendo por que ali e assim ' +
         '(skills csharp e functional-programming).',
     },
   }))
-  process.exit(0)
 })

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PostToolUse (Edit|Write): lint edited TS/JS file via biome or eslint.
+// PostToolUse (Edit|Write|Bash): lint the TS/JS files the tool changed, via biome, oxlint or eslint.
 // Port of lint-after-edit.sh — fixes Windows dirname infinite loop,
 // bounds project-root walk, and uses hard timeout.
 // Exit 0 always (advisory only — never blocks writes).
@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { arquivosMudados } = require('./trava/comum.js');
 
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx']);
 const MAX_WALK_DEPTH = 12;
@@ -28,55 +29,39 @@ const ESLINT_CONFIG_FILES = [
 let raw = '';
 process.stdin.on('data', (c) => (raw += c));
 process.stdin.on('end', () => {
-  let filePath;
-  try {
-    filePath = JSON.parse(raw).tool_input?.file_path;
-  } catch {
-    process.exit(0);
-  }
-  if (!filePath) process.exit(0);
+  const changed = arquivosMudados(JSON.parse(raw))
+    .map(({ filePath }) => filePath)
+    .filter((file) => CODE_EXTS.has(path.extname(file).toLowerCase()) && fs.existsSync(file));
+  const byProject = Object.groupBy(changed, (file) => findProjectRoot(path.dirname(file)) ?? '');
+  const problems = Object.entries(byProject).map(([projectDir, files]) => projectDir && lint(projectDir, files)).filter(Boolean);
+  if (problems.length === 0) return;
+  // Feed lint errors back to Claude as context (not just stderr) so it self-corrects this turn.
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `${problems.join('\n\n')}\n\nFix these before moving on.` },
+    }),
+  );
+});
 
-  const ext = path.extname(filePath).toLowerCase();
-  if (!CODE_EXTS.has(ext)) process.exit(0);
-
-  const projectDir = findProjectRoot(path.dirname(filePath));
-  if (!projectDir) process.exit(0);
-
+function lint(projectDir, files) {
   const linter = detectLinter(projectDir);
-  if (!linter) process.exit(0);
+  if (!linter) return null;
 
   const binName = process.platform === 'win32' ? `${linter.bin}.cmd` : linter.bin;
   const linterBin = path.join(projectDir, 'node_modules', '.bin', binName);
-  if (!fs.existsSync(linterBin)) process.exit(0);
+  if (!fs.existsSync(linterBin)) return null;
 
-  const result = spawnSync(linterBin, [...linter.args, filePath], {
+  const result = spawnSync(linterBin, [...linter.args, ...files], {
     cwd: projectDir,
     timeout: LINT_TIMEOUT_MS,
     encoding: 'utf8',
     shell: process.platform === 'win32',
   });
+  if (result.signal === 'SIGTERM' || result.error?.code === 'ETIMEDOUT' || result.status === 0) return null;
 
-  if (result.signal === 'SIGTERM' || result.error?.code === 'ETIMEDOUT') {
-    process.exit(0);
-  }
-
-  if (result.status !== 0) {
-    const output = (result.stdout || '') + (result.stderr || '');
-    const trimmed = output.split('\n').slice(0, 20).join('\n');
-    if (trimmed.trim()) {
-      // Feed lint errors back to Claude as context (not just stderr) so it self-corrects this turn.
-      process.stdout.write(
-        JSON.stringify({
-          hookSpecificOutput: {
-            hookEventName: 'PostToolUse',
-            additionalContext: `${linter.bin} found lint errors after editing ${path.basename(filePath)}:\n\n${trimmed}\n\nFix these before moving on.`,
-          },
-        }),
-      );
-    }
-  }
-  process.exit(0);
-});
+  const trimmed = `${result.stdout ?? ''}${result.stderr ?? ''}`.split('\n').slice(0, 20).join('\n');
+  return trimmed.trim() && `${linter.bin} found lint errors after editing ${files.map((file) => path.basename(file)).join(', ')}:\n\n${trimmed}`;
+}
 
 function findProjectRoot(startDir) {
   let dir = startDir;
@@ -96,6 +81,7 @@ function detectLinter(projectDir) {
   ) {
     return { bin: 'biome', args: ['check'] };
   }
+  if (fs.existsSync(path.join(projectDir, '.oxlintrc.json'))) return { bin: 'oxlint', args: [] };
   for (const cfg of ESLINT_CONFIG_FILES) {
     if (fs.existsSync(path.join(projectDir, cfg))) {
       // --no-warn-ignored is ESLint v9+ only; detect version before using it
