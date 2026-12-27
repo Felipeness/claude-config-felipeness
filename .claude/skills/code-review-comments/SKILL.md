@@ -6,7 +6,7 @@ user_invocable: true
 
 # Code Review Comments
 
-Guia de como escrever comentários de code review. Não é um checklist de análise (para isso use `ultrathink-review` ou `review-changes`). É o guia de **como comunicar** os achados depois que a análise já foi feita.
+Guia de como escrever comentários de code review. Não é um checklist de análise (para isso use `ultrathink-review`). É o guia de **como comunicar** os achados depois que a análise já foi feita.
 
 > *"Qualquer tolo pode escrever código que um computador entende. Bons programadores escrevem código que humanos entendem."*
 
@@ -36,7 +36,7 @@ O comentário de review é uma conversa entre colegas. Não é um relatório, n�
 
 Elogio específico:
 ```
-Gostei da extração do compressToZip — isola bem a responsabilidade
+Gostei da extração do compressToZip, isola bem a responsabilidade
 e elimina a duplicação entre os dois services. Ficou coeso.
 ```
 
@@ -56,7 +56,7 @@ forma que eu não estou vendo, me corrige que aí está safe.
 
 Nit curto e direto:
 ```
-Nit: esse require do logger ficou inline dentro do método —
+Nit: esse require do logger ficou inline dentro do método,
 provavelmente sobrou de um debug. Mover pro topo mantém a coesão.
 ```
 
@@ -64,7 +64,7 @@ Fora do escopo mas vale mencionar:
 ```
 Fora do escopo deste PR, mas já que você está nessa área: o bloco
 de custom type logo abaixo não tem a mesma proteção. Se quiser
-aplicar uma guard parecida, ótimo — mas sem pressão, pode ser
+aplicar uma guard parecida, ótimo. Sem pressão, pode ser
 num PR separado.
 ```
 

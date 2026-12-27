@@ -126,20 +126,30 @@
             "timeout": 15
           }
         ]
-      }
-    ],
-    "PreToolUse": [
+      },
       {
-        "matcher": "Bash",
+        "matcher": "Read",
         "hooks": [
           {
             "type": "command",
-            "command": "node ~/.claude/hooks/bash-pre-checks.js",
-            "timeout": 10,
-            "statusMessage": "Pre-bash checks..."
+            "if": "Read(//**/*.md*)",
+            "command": "node ~/.claude/hooks/lembretes.js",
+            "timeout": 10
           }
         ]
       },
+      {
+        "matcher": "Edit|Write|Bash|PowerShell|Skill|Agent|Task|ReportFindings",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/lembretes.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",
         "hooks": [

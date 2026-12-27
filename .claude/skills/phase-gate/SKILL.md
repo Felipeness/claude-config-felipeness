@@ -1,17 +1,15 @@
 ---
 name: phase-gate
-description: Formal quality checklists between pipeline phases (brainstorming→plans, plans→execution). Auto-invoked after spec and plan writes. Validates automatically where possible, blocks on critical failures.
+description: Formal quality checklists between pipeline phases (brainstorming→plans, plans→execution). Run it by hand with /phase-gate after a spec or a plan is written. Validates automatically where possible, blocks on critical failures.
 ---
 
 # Phase Gate
 
-Formal quality checklist between pipeline phases. Generated automatically, validated automatically, blocks if critical items fail.
+Formal quality checklist between pipeline phases. Validated automatically where possible, blocks if critical items fail.
 
 ## When Triggered
 
-- After brainstorming writes a spec (via hook reminder)
-- After writing-plans writes a plan (via hook reminder)
-- Manually via `/phase-gate`
+Only by hand, via `/phase-gate`, after a spec or a plan is written. No hook calls it.
 
 ## Process
 

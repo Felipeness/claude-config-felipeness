@@ -18,12 +18,13 @@ O usuario fornece:
 ### Fase 1 — Reconhecimento (NAO escreva codigo)
 
 1. Extraia `fileKey` e `nodeId` da URL do Figma (converter `-` para `:` no nodeId da URL)
-2. Chame `get_variable_defs(fileKey, nodeId)` para TODOS os design tokens — SEMPRE primeiro
-3. Chame `get_design_context(fileKey, nodeId)` para a representacao estruturada (React+Tailwind como referencia, NAO como codigo final)
-4. Se `get_design_context` truncar ou for muito grande: chame `get_metadata(fileKey, nodeId)` e busque child nodes individualmente
-5. Chame `get_screenshot(fileKey, nodeId)` para referencia visual — este e o SOURCE OF TRUTH
-6. Chame `get_code_connect_map(fileKey)` para ver mapeamentos existentes
-7. Chame `search_design_system` para verificar componentes existentes na library
+2. Chame `create_session` com o `fileKey` e uma frase da tarefa, e passe o `sessionId` que ele devolve nas proximas ferramentas do arquivo
+3. Chame `get_variable_defs(fileKey, nodeId)` para TODOS os design tokens — SEMPRE antes do contexto
+4. Carregue a skill `figma-design-to-code` do servidor do Figma, que ele exige antes do proximo passo, e chame `get_design_context(fileKey, nodeId)` para a representacao estruturada (React+Tailwind como referencia, NAO como codigo final)
+5. Se `get_design_context` truncar ou for muito grande: chame `get_metadata(fileKey, nodeId)` e busque child nodes individualmente
+6. Chame `get_screenshot(fileKey, nodeId)` para referencia visual — este e o SOURCE OF TRUTH
+7. Chame `get_code_connect_map(fileKey)` para ver mapeamentos existentes
+8. Chame `search_design_system` para verificar componentes existentes na library
 
 Registre TUDO que encontrar. Nao perca nenhum token.
 
@@ -130,7 +131,7 @@ O measurement loop e o que fecha os ultimos 20-35% de fidelidade. NUNCA pule est
 
 4. **Medir valores computados** para confirmar diferencas:
    ```javascript
-   // Via browser_execute_javascript
+   // Via browser_evaluate
    const el = document.querySelector('.hero-title');
    const styles = getComputedStyle(el);
    JSON.stringify({
