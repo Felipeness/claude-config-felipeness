@@ -3,6 +3,7 @@
 //   1. PR criada no turno sem o link na resposta
 //   2. tela mexida no turno sem ninguem ter olhado
 //   3. docker ligado no turno e esquecido
+//   4. "os testes passaram" com codigo editado depois do ultimo teste, ou com so parte da suite
 const fs = require('fs');
 
 const JANELA_BYTES = 8 * 1024 * 1024;
@@ -14,6 +15,15 @@ const IMAGEM = /\.(png|jpe?g|webp|gif|pdf)$/i;
 const DISSE_QUE_NAO_OLHOU = /n[ãa]o (olhei|abri|vi|conferi) (a|na) tela/i;
 const SOBE_DOCKER = /\bdocker(-| )compose\b[^\n;|&]*\bup\b|\bdocker (run\b[^\n;|&]* (-d|--detach)\b|start\b)/;
 const DESCE_DOCKER = /\bdocker(-| )compose\b[^\n;|&]*\b(down|stop)\b|\bdocker (stop|rm|kill)\b/;
+const CODIGO = /\.([cm]?[jt]sx?|vue|svelte|py|go|rs|cs|java|kt|php|rb|swift|sql|sh|css|scss|html)$/i;
+const RASCUNHO = /[\\/](scratchpad|node_modules|Temp)[\\/]/i;
+const TROCA_DE_BRANCH = /\bgit\b[^\n;|&]*\s(switch|checkout|pull|stash|worktree)\b/;
+const RODA_TESTE = /\b((npm|pnpm|yarn|bun)\s+(run\s+|-\S+\s+)*test|(go|cargo|dotnet)\s+test|vitest|jest|pytest|playwright test|(node|python3?|bash|sh)\s[^\n;|&]*test)/;
+// O CI e o gate de PR rodam a suite no commit: valem como checagem.
+const CHECAGEM = new RegExp(`${RODA_TESTE.source}|\\b((npm|pnpm|yarn|bun)\\s+(run\\s+|-\\S+\\s+)*(build|lint|typecheck|check|tsc)|ruff|pyright|mypy|tsc|eslint|biome|(go|cargo|dotnet)\\s+(build|vet|check|clippy)|mvnw?|gradlew?|make|check\\.sh|gh (pr (checks|create)|run (watch|view)))\\b`);
+const SO_PARTE = /[^\s*]+[._](test|spec)\.\w+|\btest_\w+\.py\b|\btests?\/[\w.-]+|::\w|\s(-t|-k|-run|--grep|--filter|--testNamePattern|--test-name-pattern)[\s=]/;
+const DISSE_QUE_PASSOU = /\b(testes?|su[ií]te|build|lint|typecheck|tipos?|checks?|CI)\b[^.\n|]{0,70}(?<!n[ãa]o )\b(passou|passaram|passando|passam?|verdes?|limpo|sem erro|ok)\b|(?<!n[ãa]o )\b(passou|passaram|verde)\b[^.\n|]{0,40}\b(testes?|su[ií]te|build|lint|tipos?)\b|\b\d+\s*(de|\/)\s*\d+\b[^.\n|]{0,30}(teste|pass|verde)/i;
+const DISSE_QUE_FALTOU = /n[ãa]o (rodei|rodou|testei|verifiquei|validei|provado)|sem rodar|falta rodar|s[óo] (rodei|rodou|os testes|parte)/i;
 
 if (require.main === module) principal();
 module.exports = { cobrancas, turnoAtual };
@@ -54,7 +64,7 @@ function cobrancas(turno, resposta) {
   const blocos = turno.filter((e) => !e.isSidechain).flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []));
   const usos = blocos.filter((bloco) => bloco.type === 'tool_use');
   const saidas = new Map(blocos.filter((b) => b.type === 'tool_result').map((b) => [b.tool_use_id, JSON.stringify(b.content ?? '')]));
-  return [semLink(usos, saidas, resposta), semOlhar(usos, resposta), dockerLigado(usos, resposta)].filter(Boolean);
+  return [semLink(usos, saidas, resposta), semOlhar(usos, resposta), dockerLigado(usos, resposta), semProva(usos, mudancasDoShell(turno), resposta)].filter(Boolean);
 }
 
 function semLink(usos, saidas, resposta) {
@@ -90,4 +100,27 @@ function dockerLigado(usos, resposta) {
   if (subiu === -1 || /docker|cont[eêé]iner/i.test(resposta)) return false;
   if (comandos.slice(subiu).some((comando) => DESCE_DOCKER.test(comando))) return false;
   return 'voce ligou o docker neste turno. Desligue, ou diga na resposta que ele ficou ligado e por que.';
+}
+
+function semProva(usos, mudancas, resposta) {
+  if (!DISSE_QUE_PASSOU.test(resposta) || DISSE_QUE_FALTOU.test(resposta)) return false;
+  const ultima = usos.findLastIndex((uso) => codigoEditado(uso, mudancas));
+  if (ultima === -1) return false;
+  const checagens = usos.slice(ultima).map((uso) => uso.input?.command ?? '').filter((comando) => CHECAGEM.test(comando));
+  const testes = checagens.filter((comando) => RODA_TESTE.test(comando));
+  if (checagens.length > 0 && !(testes.length > 0 && testes.every((comando) => SO_PARTE.test(comando)))) return false;
+  const falta = checagens.length === 0 ? `voce editou ${codigoEditado(usos[ultima], mudancas)} depois da ultima checagem` : 'depois da ultima edicao rodou so parte da suite';
+  return `${falta}, e a resposta diz que passou. Rode a suite inteira agora, uma vez, e responda com esse resultado. Se nao der, escreva o que nao rodou e por que.`;
+}
+
+// Editar e testar no mesmo comando conta como testado: a edicao fica na posicao do comando.
+function codigoEditado(uso, mudancas) {
+  const direto = uso.name === 'Edit' || uso.name === 'Write' ? [uso.input?.file_path ?? ''] : [];
+  const peloShell = TROCA_DE_BRANCH.test(uso.input?.command ?? '') ? [] : mudancas.get(uso.id) ?? [];
+  return [...direto, ...peloShell].find((arquivo) => CODIGO.test(arquivo) && !RASCUNHO.test(arquivo));
+}
+
+function mudancasDoShell(turno) {
+  const comDiff = turno.filter((entrada) => entrada.toolUseResult?.bashEditDiff?.changedFiles && Array.isArray(entrada.message?.content));
+  return new Map(comDiff.map(({ message, toolUseResult }) => [message.content[0].tool_use_id, toolUseResult.bashEditDiff.changedFiles]));
 }

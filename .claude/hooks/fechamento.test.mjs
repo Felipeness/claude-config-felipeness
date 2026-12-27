@@ -15,6 +15,9 @@ const saida = (id, content) => ({ type: 'user', message: { content: [{ type: 'to
 const bash = (id, command) => uso(id, 'Bash', { command });
 const criaPr = [bash('1', 'gh pr ' + 'create --title x'), saida('1', PR)];
 const tela = uso('2', 'Edit', { file_path: 'C:/app/src/Home.tsx' });
+const codigo = uso('6', 'Edit', { file_path: 'C:/app/src/soma.ts' });
+const mudaPeloShell = (id, command, ...changedFiles) => [bash(id, command), { ...saida(id, ''), toolUseResult: { bashEditDiff: { changedFiles } } }];
+const PASSOU = 'Pronto. Os testes passaram.';
 
 const casos = [
   ['cobra PR sem link', [pedido, ...criaPr], 'Abri a PR.', 2],
@@ -29,6 +32,19 @@ const casos = [
   ['cobra docker esquecido', [pedido, bash('4', 'docker compose up -d')], 'Pronto.', 2],
   ['aceita docker desligado', [pedido, bash('4', 'docker compose up -d'), bash('5', 'docker compose down')], 'Pronto.', 0],
   ['ignora leitura de docker', [pedido, bash('4', 'docker ps')], 'Pronto.', 0],
+  ['cobra edicao depois do teste', [pedido, bash('7', 'npm test'), codigo], PASSOU, 2],
+  ['cobra edicao pelo shell depois do teste', [pedido, bash('7', 'npm test'), ...mudaPeloShell('8', 'sed -i s/a/b/ src/soma.ts', 'C:/app/src/soma.ts')], 'Suite: 12 de 12 passaram.', 2],
+  ['cobra quando so parte da suite rodou', [pedido, codigo, bash('7', 'npx vitest run src/soma.test.ts')], PASSOU, 2],
+  ['aceita suite inteira depois da edicao', [pedido, codigo, bash('7', 'npx vitest run src/soma.test.ts'), bash('8', 'pnpm run test')], PASSOU, 0],
+  ['aceita todos os testes da pasta', [pedido, codigo, bash('7', 'node --test hooks/*.test.mjs')], PASSOU, 0],
+  ['aceita edicao e teste no mesmo comando', [pedido, ...mudaPeloShell('7', 'node muda.js && npm test', 'C:/app/src/soma.ts')], PASSOU, 0],
+  ['aceita build depois da edicao', [pedido, codigo, bash('7', 'dotnet build tests/Soma.csproj')], 'O build passou.', 0],
+  ['aceita CI verde', [pedido, codigo, bash('7', 'gh pr checks 12 --watch')], 'O CI passou.', 0],
+  ['aceita quem diz que rodou so parte', [pedido, codigo, bash('7', 'npx vitest run src/soma.test.ts')], 'Os testes da soma passaram. Só rodei os dela.', 0],
+  ['aceita quem diz que falhou', [pedido, codigo], 'Os testes não passaram.', 0],
+  ['ignora resposta sem afirmar', [pedido, codigo], 'Mudei a soma.', 0],
+  ['ignora troca de branch', [pedido, bash('7', 'npm test'), ...mudaPeloShell('8', 'git switch main', 'C:/app/src/soma.ts')], PASSOU, 0],
+  ['ignora rascunho', [pedido, bash('7', 'npm test'), uso('8', 'Write', { file_path: 'C:/Temp/scratchpad/conta.py' })], PASSOU, 0],
 ];
 
 // Saida 0 com decision no JSON: exit 2 no Stop pode ser lido como hook ausente.

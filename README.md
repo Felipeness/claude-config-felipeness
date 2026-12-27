@@ -723,7 +723,8 @@ O arquivo inteiro esta em `.claude/settings.json`. O que costuma interessar:
 | `lint-after-edit.js` | depois de editar | Biome ou ESLint so no arquivo editado |
 | `csharp-after-edit.js` | depois de editar `.cs` | Aponta espera sincrona, `catch` vazio e configuracao que nenhum codigo le. Nunca bloqueia |
 | `stop-check.js` | antes de encerrar | Roda o comando `rapido` do repositorio, so se algo mudou |
-| `fechamento.js` | antes de encerrar | Cobra uma vez o link da PR, a tela que ninguem olhou e o docker esquecido |
+| `lembretes.js` | depois de ler documento, editar e receber revisao | Repete a regra na hora em que ela decide: quem vence quando documento e codigo discordam, nada de calar teste para passar, achado de revisao so vira edicao depois de falhar. Uma vez por agente. Nunca bloqueia |
+| `fechamento.js` | antes de encerrar | Cobra uma vez o link da PR, a tela que ninguem olhou, o docker esquecido e o "passou" de quem editou depois do ultimo teste |
 | `vigia-ci.js` | depois do push | Acompanha o CI em segundo plano e avisa se ficar vermelho |
 | `mirror-pr-reminder.js` | depois de abrir PR | Lembra da PR espelho em repositorio com `master` e `develop` |
 | `estado-apos-compactar.js` | depois do `/compact` | Mede o estado do git de novo e entrega medido |

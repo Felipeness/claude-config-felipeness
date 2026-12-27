@@ -126,6 +126,27 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Read(//**/*.md)",
+            "command": "node ~/.claude/hooks/lembretes.js",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|Bash|PowerShell|Skill|Agent|Task|ReportFindings",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/lembretes.js",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PreToolUse": [
