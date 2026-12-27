@@ -15,7 +15,8 @@ const { soComandos } = require('./trava/sintaxe.js');
 const MARCAS = path.join(os.homedir(), '.claude', '.state', 'skills-por-sessao');
 
 const DOCUMENTO = /(?:^|[\\/])(?:(?:README|CONTRIBUTING|ARCHITECTURE|CONVENTIONS|DECISIONS)[^\\/]*|(?:docs?|adrs?|rfcs?|decisions)[\\/].*\.(?:md|mdx|adoc|rst|txt))$/i;
-const LEITURA = /(?:^|[;&|(\n])\s*(?:rtk\s+)?(?:cat|sed|awk|head|tail|less|bat|grep|rg|Get-Content|gc)\s([^;&|\n]*)/g;
+// [ \t]* e nao \s*: corpo de heredoc chega aqui em branco, e atravessar linha custava 15 s em arquivo grande.
+const LEITURA = /(?:^|[;&|(\n])[ \t]*(?:rtk\s+)?(?:cat|sed|awk|head|tail|less|bat|grep|rg|Get-Content|gc)\s([^;&|\n]*)/g;
 
 const CODIGO = /\.(?:[cm]?[jt]sx?|vue|svelte|py|go|rs|cs|java|kt|php|rb|swift)$/i;
 const TESTE = /[._-](?:test|spec)\.\w+$|[\\/](?:tests?|__tests__)[\\/]|[\\/]test_[^\\/]*\.py$|Tests?\.(?:cs|java|kt)$/i;
@@ -43,7 +44,7 @@ const ATALHOS = [
 ];
 
 const SKILL_DE_REVISAO = /(?<!slack-code-)review$/;
-const AGENTE_DE_REVISAO = /review|revis/i;
+const AGENTE_DE_REVISAO = /(?<![a-z])(?:(?:code)?review|revis)/i;
 // `--json title,body,reviews` e consulta de cadastro da PR. So conta quem foi buscar o comentario.
 const LE_REVISAO = /\bgh\s+(?:api\s[^\n;|&]*pulls\/\d+\/(?:comments|reviews)\b|pr\s+view\b[^\n;|&]*\s(?:--comments|-c|--json[\s=]+(?:(?:comments|reviews|latestReviews),?)+)(?=\s|$))/;
 

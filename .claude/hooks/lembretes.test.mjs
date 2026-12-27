@@ -96,6 +96,7 @@ describe('achado de revisao', () => {
       () => skill('code-review'),
       () => skill('ponytail:ponytail-review'),
       () => agente('Revisar o diff'),
+      () => agente('Rodar code_reviewer'),
       () => roda({ tool_name: 'ReportFindings', tool_input: { findings: [] } }),
       () => shell('gh api repos/a/b/pulls/3/comments --paginate'),
       () => shell('gh pr view 3 --json reviews'),
@@ -109,9 +110,17 @@ describe('achado de revisao', () => {
     assert.equal(skill('code-review-comments'), '');
     assert.equal(skill('slack-code-review'), '');
     assert.equal(agente('Buscar arquivos'), '');
+    assert.equal(agente('Subir preview da tela'), '');
+    assert.equal(agente('Previsao de custo'), '');
     assert.equal(shell('gh pr view 3'), '');
     assert.equal(shell('gh pr view 3 --json title,body,reviews,url'), '');
   });
+});
+
+it('responde rapido com heredoc enorme', () => {
+  const linhas = 'linha de texto qualquer com sessenta caracteres mais ou menos\n'.repeat(20000);
+  const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: `cat > a.txt <<'FIM'\n${linhas}FIM\nls` }, tool_response: {} });
+  assert.equal(spawnSync(process.execPath, [HOOK], { input, timeout: 5000 }).status, 0);
 });
 
 it('junta os avisos do mesmo evento', () => {

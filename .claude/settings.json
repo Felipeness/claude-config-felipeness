@@ -132,7 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Read(//**/*.md)",
+            "if": "Read(//**/*.md*)",
             "command": "node ~/.claude/hooks/lembretes.js",
             "timeout": 10
           }
