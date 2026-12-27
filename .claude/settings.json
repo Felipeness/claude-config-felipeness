@@ -151,17 +151,6 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node ~/.claude/hooks/bash-pre-checks.js",
-            "timeout": 10,
-            "statusMessage": "Pre-bash checks..."
-          }
-        ]
-      },
-      {
         "matcher": "Bash|PowerShell",
         "hooks": [
           {

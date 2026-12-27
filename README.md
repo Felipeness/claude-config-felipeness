@@ -711,7 +711,6 @@ O arquivo inteiro esta em `.claude/settings.json`. O que costuma interessar:
 | Hook | Quando roda | O que faz |
 |------|-------------|-----------|
 | `trava-comandos.js` (+ `trava/`) | antes de Bash e PowerShell | Barra comando destrutivo, credencial na tela, commit e branch fora do padrao. Le o comando como o shell leria |
-| `bash-pre-checks.js` | antes de Bash | Trava antiga, por texto. Fica ligada ate a nova provar que da conta sozinha |
 | `rede-git.js` | antes de `reset`, `clean`, `checkout`, `restore` e `rm` | Guarda o que nao foi commitado em `refs/resgate/` por 14 dias. Nunca bloqueia |
 | `pre-pr-gate.js` | antes de `gh pr create` e `az repos pr create` | PR so abre com titulo e corpo no padrao, `verificar-entrega` sem falha e o check completo do repositorio verde |
 | `merge-verde.js` | antes de `gh pr merge` | Merge so com o CI verde |
