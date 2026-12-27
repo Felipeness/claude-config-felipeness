@@ -54,6 +54,7 @@ class Caso:
     pasta: str = ""                                # de onde o gate e chamado
     saida: int = None
     argumento: str = None
+    remotas: tuple = ("main",)                     # origin/<nome> que existem no clone
     ambiente: dict = field(default_factory=dict)
     diz: str = ""                                  # regex procurada na saida inteira
 
@@ -306,6 +307,8 @@ CASOS = {
         Caso("arquivo apagado nao quebra", {"src/a.js": None}, "FALHOU", False, base={**N22, "src/a.js": "const a = 1\n"}, saida=0),
         Caso("linha que comeca com ++ b/", {"src/a.js": "++ b/x.js\nconst b = { debug: true }\n"}, "debug ligado", base=N22),
         Caso("linha de 400 mil colunas nao trava", {"src/a.js": "const d = '" + "#/a_1" * 80000 + "'\nconst b = { debug: true }\n"}, "debug ligado", base=N22),
+        Caso("sem base pedida usa a main", {"a.md": "x\n"}, "FALHOU", False, diz="base: origin/main ", remotas=("main", "master")),
+        Caso("so com master usa a master", {"a.md": "x\n"}, "FALHOU", False, diz="base: origin/master ", remotas=("master",)),
         Caso("base inexistente sai com 2", {"a.md": "x\n"}, "FALHOU", False, argumento="origin/nada", saida=2),
         Caso("limpo sai com 0", {"a.md": "x\n"}, "FALHOU|ATENCAO", False, saida=0),
         Caso("falha sai com 1", {"src/a.js": "const b = { debug: true }\n"}, "debug ligado", base=N22, saida=1),
@@ -343,13 +346,14 @@ def escreve(pasta, arquivos):
 
 
 def monta(caso, pasta):
-    git(pasta, "init", "-q", "-b", "master")
+    git(pasta, "init", "-q", "-b", "main")
     for chave, valor in (("user.name", "Teste"), ("user.email", "teste@local"), ("core.autocrlf", "false")):
         git(pasta, "config", chave, valor)
     escreve(pasta, {"LEIA.md": "base\n", **caso.base})
     git(pasta, "add", "-A")
     git(pasta, "commit", "-qm", "chore: base")
-    git(pasta, "update-ref", "refs/remotes/origin/master", "HEAD")
+    for remota in caso.remotas:
+        git(pasta, "update-ref", f"refs/remotes/origin/{remota}", "HEAD")
     git(pasta, "switch", "-qc", caso.branch)
     for velho, novo in caso.renomeia.items():
         git(pasta, "mv", velho, novo)

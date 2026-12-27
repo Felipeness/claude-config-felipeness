@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Gate mecanico antes de abrir PR. Le o diff uma vez e julga so o que a branch mudou.
 
-Uso:   python check.py [base]     (base default: origin/master, fallback origin/main)
+Uso:   python check.py [base]     (base default: origin/main, fallback origin/master)
 Saida: linhas FALHOU / ATENCAO / ok por bloco e a linha RESULTADO no fim. O pre-pr-gate.js repassa
        cada FALHOU e ATENCAO com as linhas recuadas logo abaixo, e so aceita verde com RESULTADO.
 Exit:  0 passou (com ou sem ATENCAO), 1 FALHOU, 2 nao deu para rodar.
@@ -289,7 +289,7 @@ def le_commits(texto):
 
 
 def acha_base(pedida):
-    candidatas = [pedida] if pedida else ["origin/master", "origin/main"]
+    candidatas = [pedida] if pedida else ["origin/main", "origin/master"]
     buscas = [(ref, git("rev-parse", "--verify", "-q", ref + "^{commit}"), git("merge-base", ref, "HEAD"),
                git("rev-list", "--count", ref + "..HEAD")) for ref in candidatas]
     achadas = [(ref, *(espera(processo, False).strip() for processo in processos)) for ref, *processos in buscas]
@@ -299,7 +299,7 @@ def acha_base(pedida):
         if sha:
             return ref, comum, int(a_frente)
     raise NaoRodou(f"base '{pedida}' nao existe" if pedida
-                   else "nao achei origin/master nem origin/main. passe a base: check.sh <base>")
+                   else "nao achei origin/main nem origin/master. passe a base: check.sh <base>")
 
 
 def le_entrega(base_pedida):

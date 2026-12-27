@@ -15,7 +15,7 @@ Esta skill substitui `verification-before-completion`, `requesting-code-review` 
 bash ~/.claude/skills/verificar-entrega/scripts/check.sh <base>
 ```
 
-`<base>` é a branch de destino da PR: `origin/master`, `origin/main` ou `origin/develop`. Ele leva poucos segundos e a linha `risco:` diz o nível, por tamanho e caminho.
+`<base>` é a branch de destino da PR: `origin/main`, `origin/master` ou `origin/develop`. Ele leva poucos segundos e a linha `risco:` diz o nível, por tamanho e caminho.
 Suba o nível se a mudança mexer em dinheiro, dado que não volta, contrato que outro sistema usa ou acesso, mesmo que ele diga `normal`. Para baixar, escreva o motivo em Decisões.
 
 | | pequena | normal | arriscada |

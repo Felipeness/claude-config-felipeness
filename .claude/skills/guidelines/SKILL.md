@@ -67,7 +67,7 @@ Falhou duas vezes na mesma ideia: troque de ideia. Falharam três ideias: pare e
 Pedido: <texto inteiro, ou link do card>
 Entendi: ... Não mexo em ...
 Provo com: `<comando>` e <comportamento>
-Onde: C:/repos/api em fix/ABC-123-export, base origin/master
+Onde: C:/repos/api em fix/ABC-123-export, base origin/main
 
 ## Blocos
 - [x] 1. Teste que reproduz o corte em 30 s | prova: `npx vitest run export`, 3 de 3

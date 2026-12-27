@@ -661,8 +661,9 @@ def linhas_pedidas(pedidos):
     if not paths:
         return {}, ""
     # Base inexistente (repo sem remoto): sobra o que ainda nao foi commitado.
-    base = os.environ.get("DESENHO_BASE", "origin/master")
-    base = (saida_git(["merge-base", base, "HEAD"]) or b"HEAD").decode().strip()
+    pedida = os.environ.get("DESENHO_BASE")
+    comuns = (saida_git(["merge-base", ref, "HEAD"]) for ref in ([pedida] if pedida else ["origin/main", "origin/master"]))
+    base = next(filter(None, comuns), b"HEAD").decode().strip()
     entrega = linhas_da_entrega(base, paths)
     # Arquivo fora do diff e ainda nao rastreado, ou pasta sem git: tudo e linha nova.
     rastreados = (saida_git(["ls-files", "--", *paths]) or b"").decode("utf-8", "replace").split("\n")

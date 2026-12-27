@@ -2,7 +2,7 @@
 """Quebra de proposito uma linha alterada por vez e ve se algum teste cai.
 
 Uso no repositorio (copia sozinho para uma pasta temporaria, nunca mexe no original):
-  quebra.py --repo . --base origin/master --teste "npx vitest run src/x"
+  quebra.py --repo . --base origin/main --teste "npx vitest run src/x"
 
 Uso em copia ja pronta:
   quebra.py --dir copia --diff mudanca.patch --teste "go test -count=1 ./..."
@@ -390,7 +390,7 @@ def main():
         fluxo.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--repo", help="repositorio git; e copiado para uma pasta temporaria")
-    p.add_argument("--base", default="origin/master")
+    p.add_argument("--base", default="origin/main")
     p.add_argument("--dir", help="copia ja pronta, sem .git")
     p.add_argument("--diff", help="patch -U0 da mudanca, usado com --dir")
     p.add_argument("--teste", required=True)
